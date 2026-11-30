@@ -1,0 +1,84 @@
+"""Workflow slots — the contract between a model package and its ComfyUI graph.
+
+A slot names WHERE a value enters a workflow, so the render layer never needs to
+know a graph's shape. A slot spec takes three forms:
+
+  "67.value"                                  a node id + input (split on the LAST dot,
+                                              because subgraph ids look like "166:165")
+  {class_type: AnimaPrompt, input: positive}  an anchor by node type — survives a
+                                              re-export, which renumbers node ids.
+                                              Optional `title` disambiguates.
+  [spec, spec, ...]                           several targets set to the same value
+                                              (a seed wired into two nodes, two text
+                                              encoders fed the same prompt)
+
+Resolution is strict: a slot that matches nothing, matches ambiguously, or points
+at a linked input is an error at package-load time, not a silent no-op at render.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+#: One resolved target: (node id, input name).
+Target = tuple[str, str]
+
+
+class SlotError(ValueError):
+    """A slot spec that cannot be resolved against a workflow graph."""
+
+
+def _is_link(value: Any) -> bool:
+    """ComfyUI API format encodes a connection as [source_node_id, output_index]."""
+    return isinstance(value, list) and len(value) == 2 and isinstance(value[1], int)
+
+
+def _resolve_one(graph: dict, name: str, spec: Any) -> Target:
+    if isinstance(spec, str):
+        node_id, sep, input_name = spec.rpartition(".")
+        if not sep or not node_id or not input_name:
+            raise SlotError(f"slot '{name}': '{spec}' is not '<node id>.<input>'")
+        node = graph.get(node_id)
+        if not isinstance(node, dict):
+            raise SlotError(f"slot '{name}': node '{node_id}' is not in the workflow")
+    elif isinstance(spec, dict):
+        class_type, input_name, title = spec.get("class_type"), spec.get("input"), spec.get("title")
+        if not class_type or not input_name:
+            raise SlotError(f"slot '{name}': an anchor needs 'class_type' and 'input'")
+        matches = [
+            nid for nid, n in graph.items()
+            if isinstance(n, dict) and n.get("class_type") == class_type
+            and (title is None or (n.get("_meta") or {}).get("title") == title)
+        ]
+        label = f"class_type '{class_type}'" + (f" titled '{title}'" if title else "")
+        if not matches:
+            raise SlotError(f"slot '{name}': no node with {label} in the workflow")
+        if len(matches) > 1:
+            raise SlotError(
+                f"slot '{name}': {len(matches)} nodes with {label} ({', '.join(sorted(matches))}) "
+                "— add 'title' or use a list of '<node id>.<input>' targets")
+        node_id, node = matches[0], graph[matches[0]]
+    else:
+        raise SlotError(f"slot '{name}': unsupported spec {spec!r}")
+
+    inputs = node.get("inputs") or {}
+    if input_name not in inputs:
+        raise SlotError(f"slot '{name}': node '{node_id}' ({node.get('class_type')}) "
+                        f"has no input '{input_name}'")
+    if _is_link(inputs[input_name]):
+        raise SlotError(f"slot '{name}': '{node_id}.{input_name}' is wired from another node; "
+                        "point the slot at the node that holds the literal value")
+    return node_id, input_name
+
+
+def resolve(graph: dict, name: str, spec: Any) -> list[Target]:
+    """Resolve a slot spec to its concrete (node id, input) targets. Raises SlotError."""
+    specs = spec if isinstance(spec, list) else [spec]
+    if not specs:
+        raise SlotError(f"slot '{name}': empty target list")
+    return [_resolve_one(graph, name, s) for s in specs]
+
+
+def apply(graph: dict, targets: list[Target], value: Any) -> None:
+    """Write `value` into every target (the graph is mutated in place)."""
+    for node_id, input_name in targets:
+        graph[node_id]["inputs"][input_name] = value

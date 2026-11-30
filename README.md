@@ -1,0 +1,100 @@
+# easel
+
+Turn an idea from a chat into an image, through your own ComfyUI.
+
+easel is an MCP server plus an agent skill. The agent imagines the scene, writes the
+prompt and judges the result. easel gives it the three things it cannot do alone:
+the prompt rules of the image model, a render through your workflow, and the image
+back to look at.
+
+Status: early. The server, the Anima model package and the skill are written and
+tested against a simulated ComfyUI. A render against a real ComfyUI has not been
+verified yet.
+
+## How it fits together
+
+| Part | Where | What it holds |
+|---|---|---|
+| Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
+| Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
+| Server | `src/easel/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
+
+Supporting another image model means adding a folder under `models/`. No server code
+changes.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `get_guide` | Start here: the model's prompt guide, sizes and params |
+| `render` | Render one image; returns the file path, the seed and a preview |
+| `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
+| `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed |
+
+## Setup
+
+Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and a running ComfyUI.
+
+```bash
+uv sync --extra dev
+uv run pytest
+```
+
+Use it from Claude Code as a plugin, loading this folder:
+
+```bash
+claude --plugin-dir .
+```
+
+Or register only the MCP server in any MCP client:
+
+```json
+{ "command": "uv", "args": ["run", "--project", "/path/to/easel", "python", "-m", "easel.server"] }
+```
+
+## Configuration
+
+All through environment variables.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EASEL_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers |
+| `EASEL_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
+| `EASEL_MODEL` | `anima` | Which folder under `models/` is active |
+| `EASEL_MODELS_DIR` | `<repo>/models` | Where model packages live |
+| `EASEL_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
+| `EASEL_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
+
+### Remote ComfyUI
+
+A ComfyUI reachable from the internet (a cloud pod behind a proxy URL) lets anyone
+with the address queue workflows and run custom-node code on that machine. Put it
+behind a proxy that checks a credential, and give easel the same credential in
+`EASEL_COMFYUI_AUTH`. Keep it in your environment, not in chat or in a committed file.
+
+easel waits for renders by polling with short requests, so proxies that cut long
+connections (such as a 100-second limit) do not interrupt it.
+
+## A model package
+
+```
+models/anima/
+  model.yaml      slots, params, sizes, whether the model takes a negative prompt
+  guide.md        how to write a prompt for this model
+  generate.json   your workflow, exported from ComfyUI with "Export (API)"
+```
+
+A slot says where a value enters the workflow, in one of three forms:
+
+```yaml
+slots:
+  positive: "67.value"                                # node id and input
+  negative: { class_type: Text, input: value, title: NEGATIVE }   # anchor by node type
+  seed: ["3.seed", "9.noise_seed"]                    # the same value in several nodes
+```
+
+A package is validated when it loads: a missing required slot, a slot that matches no
+node, or an empty guide stops the server with a message naming the problem.
+
+To use your own workflow, replace `generate.json`, point the slots at the nodes that
+hold each literal value, and run `check_environment`.

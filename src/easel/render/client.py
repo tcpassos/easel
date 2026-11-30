@@ -1,0 +1,182 @@
+"""ComfyUI HTTP client — submit a graph, wait for it, fetch the images.
+
+Talks to ComfyUI's own routes directly (`/prompt`, `/history`, `/view`,
+`/object_info`); no MCP server or custom node sits in between. Each failure mode
+a caller must tell apart is its own exception, because the right reaction differs:
+fix the workflow (validation), fix the environment (unreachable), change an input
+(no new image), or just wait longer (timeout).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from typing import Any
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+
+class ComfyError(RuntimeError):
+    """Base class for render failures."""
+
+
+class ComfyUnreachable(ComfyError):
+    """ComfyUI did not answer at the configured URL."""
+
+
+class ComfyUnauthorized(ComfyError):
+    """ComfyUI (or the proxy in front of it) refused the credentials."""
+
+
+class ComfyRejected(ComfyError):
+    """ComfyUI refused the graph at submit time (validation / unknown node / missing model)."""
+
+
+class ComfyExecutionFailed(ComfyError):
+    """The graph was accepted but a node raised while running."""
+
+
+class ComfyTimeout(ComfyError):
+    """The prompt had not finished when the wait budget ran out. It may still complete."""
+
+
+def _describe_rejection(payload: Any, fallback: str) -> str:
+    """Flatten ComfyUI's /prompt error body into one readable message."""
+    if not isinstance(payload, dict):
+        return fallback
+    parts: list[str] = []
+    error = payload.get("error")
+    if isinstance(error, dict) and error.get("message"):
+        parts.append(str(error["message"]))
+    elif isinstance(error, str):
+        parts.append(error)
+    for node_id, info in (payload.get("node_errors") or {}).items():
+        if not isinstance(info, dict):
+            continue
+        for err in info.get("errors") or []:
+            detail = err.get("details") or err.get("message") or "invalid"
+            parts.append(f"node {node_id} ({info.get('class_type', '?')}): {detail}")
+    return "; ".join(parts) or fallback
+
+
+def _execution_error(entry: dict) -> str | None:
+    """The first execution error recorded in a /history entry, or None."""
+    status = entry.get("status") or {}
+    for message in status.get("messages") or []:
+        if isinstance(message, (list, tuple)) and len(message) == 2 and message[0] == "execution_error":
+            data = message[1] or {}
+            return (f"node {data.get('node_id')} ({data.get('node_type')}): "
+                    f"{data.get('exception_message', 'execution error')}").strip()
+    if status.get("status_str") == "error":
+        return "ComfyUI reported an execution error with no details"
+    return None
+
+
+def images_of(entry: dict) -> list[dict[str, str]]:
+    """Image references in a /history entry, saved outputs before temp previews."""
+    found: list[dict[str, str]] = []
+    for output in (entry.get("outputs") or {}).values():
+        for image in (output or {}).get("images") or []:
+            if isinstance(image, dict) and image.get("filename"):
+                found.append({"filename": image["filename"],
+                              "subfolder": image.get("subfolder", ""),
+                              "type": image.get("type", "output")})
+    return sorted(found, key=lambda i: i["type"] != "output")
+
+
+class ComfyClient:
+    def __init__(self, base_url: str, *, auth: str = "",
+                 transport: httpx.AsyncBaseTransport | None = None,
+                 client_id: str | None = None) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._headers = {"Authorization": auth} if auth else {}
+        self._transport = transport
+        self.client_id = client_id or f"easel-{uuid.uuid4().hex[:8]}"
+
+    def _http(self, timeout: float) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=self.base_url, timeout=timeout,
+                                 headers=self._headers, transport=self._transport)
+
+    async def _request(self, method: str, path: str, *, timeout: float = 30.0,
+                       **kwargs: Any) -> httpx.Response:
+        try:
+            async with self._http(timeout) as http:
+                response = await http.request(method, path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise ComfyUnreachable(
+                f"ComfyUI did not answer at {self.base_url} ({type(exc).__name__}). "
+                "Is it running, and is EASEL_COMFYUI_URL correct?") from exc
+        if response.status_code in (401, 403):
+            # Never echo the credential itself, only whether one was sent.
+            sent = "the configured credential was refused" if self._headers else "no credential is set"
+            raise ComfyUnauthorized(
+                f"ComfyUI at {self.base_url} answered HTTP {response.status_code}: {sent}. "
+                "Set EASEL_COMFYUI_AUTH to the Authorization header value it expects.")
+        return response
+
+    async def submit(self, graph: dict, *, extra_pnginfo: dict | None = None) -> str:
+        """Queue a graph. Returns the prompt id. Raises ComfyRejected on validation errors."""
+        payload: dict[str, Any] = {"prompt": graph, "client_id": self.client_id}
+        if extra_pnginfo:
+            payload["extra_data"] = {"extra_pnginfo": extra_pnginfo}
+        # Raw content with the stdlib encoder: a graph can carry NaN/Inf widget floats, which
+        # ComfyUI's parser accepts but httpx's strict `json=` encoder rejects.
+        response = await self._request("POST", "/prompt", content=json.dumps(payload),
+                                       headers={"Content-Type": "application/json"})
+        try:
+            data = response.json() if response.content else {}
+        except ValueError:
+            data = {}
+        if response.status_code >= 400 or (isinstance(data, dict) and data.get("node_errors")):
+            raise ComfyRejected(_describe_rejection(
+                data, f"ComfyUI /prompt returned HTTP {response.status_code}: {response.text[:300]}"))
+        prompt_id = data.get("prompt_id") if isinstance(data, dict) else None
+        if not prompt_id:
+            raise ComfyRejected(f"ComfyUI /prompt returned no prompt_id: {response.text[:300]}")
+        return str(prompt_id)
+
+    async def history(self, prompt_id: str) -> dict | None:
+        """The /history entry for a prompt, or None while it is still queued or running."""
+        response = await self._request("GET", f"/history/{prompt_id}", timeout=10.0)
+        if response.status_code != 200:
+            return None
+        entry = response.json().get(prompt_id)
+        return entry if isinstance(entry, dict) else None
+
+    async def wait(self, prompt_id: str, *, timeout: float, poll: float = 1.0) -> dict:
+        """Poll /history until the prompt finishes. Returns its entry.
+
+        Raises ComfyExecutionFailed if a node raised, ComfyTimeout if `timeout` seconds
+        pass first (the prompt keeps running in ComfyUI; call again to keep waiting)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            entry = await self.history(prompt_id)
+            if entry is not None:
+                error = _execution_error(entry)
+                if error:
+                    raise ComfyExecutionFailed(error)
+                status = entry.get("status") or {}
+                if status.get("completed") is True or status.get("status_str") == "success":
+                    return entry
+            if time.monotonic() >= deadline:
+                raise ComfyTimeout(f"prompt {prompt_id} still running after {timeout:.0f}s")
+            await asyncio.sleep(poll)
+
+    async def download(self, image: dict[str, str]) -> bytes:
+        """Fetch one image's bytes through /view."""
+        response = await self._request("GET", "/view", timeout=60.0, params=image)
+        if response.status_code != 200:
+            raise ComfyError(f"ComfyUI /view returned HTTP {response.status_code} "
+                             f"for {image.get('filename')}")
+        return response.content
+
+    async def node_types(self) -> set[str]:
+        """Every node class ComfyUI has registered (from /object_info)."""
+        response = await self._request("GET", "/object_info", timeout=60.0)
+        if response.status_code != 200:
+            raise ComfyError(f"ComfyUI /object_info returned HTTP {response.status_code}")
+        return set(response.json())

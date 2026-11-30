@@ -1,0 +1,25 @@
+# Anima model package.
+#
+# generate.json is the Anima workflow in ComfyUI API format. To use your own, export it
+# from ComfyUI with "Export (API)", replace the file, and point the slots below at the
+# nodes that hold each literal value. Run the `check_environment` tool afterwards.
+name: anima
+negative: true
+
+operations:
+  generate:
+    workflow: generate.json
+    slots:
+      positive: "67.value"        # PrimitiveStringMultiline "POSITIVE PROMPT"
+      negative: "65.value"        # PrimitiveStringMultiline "NEGATIVE PROMPT"
+      seed: "166:165.seed"        # Seed (rgthree)
+      width: "227.value"
+      height: "229.value"
+    params:
+      model:
+        slot: "8.unet_name"       # UNETLoader
+        default: 'ANIMA\hassakuAnima_v01.safetensors'
+    sizes:                        # first entry is the default
+      retrato: [768, 1280]
+      paisagem: [1280, 768]
+      quadrado: [1024, 1024]

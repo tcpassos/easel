@@ -1,0 +1,343 @@
+"""Plugin render spine: slots, model packages, and a generation against a fake ComfyUI."""
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from easel.modelpkg import PackageError, list_packages, load_package
+from easel.render import generate as gen_mod
+from easel.render import slots
+from easel.render.client import (
+    ComfyClient,
+    ComfyRejected,
+    ComfyUnauthorized,
+    ComfyUnreachable,
+)
+from easel.settings import PROJECT_ROOT
+
+MODELS_DIR = PROJECT_ROOT / "models"
+
+
+# --------------------------------------------------------------------------- #
+# slots
+# --------------------------------------------------------------------------- #
+
+def _graph() -> dict:
+    return {
+        "1": {"class_type": "Text", "_meta": {"title": "POSITIVE"}, "inputs": {"value": "a"}},
+        "2": {"class_type": "Text", "_meta": {"title": "NEGATIVE"}, "inputs": {"value": "b"}},
+        "9:3": {"class_type": "Seed", "inputs": {"seed": 1}},
+        "4": {"class_type": "Encode", "inputs": {"text": ["1", 0]}},
+    }
+
+
+def test_slot_by_node_id_splits_on_last_dot():
+    assert slots.resolve(_graph(), "seed", "9:3.seed") == [("9:3", "seed")]
+
+
+def test_slot_by_class_type_and_title():
+    spec = {"class_type": "Text", "input": "value", "title": "NEGATIVE"}
+    assert slots.resolve(_graph(), "negative", spec) == [("2", "value")]
+
+
+def test_slot_list_sets_every_target():
+    graph = _graph()
+    targets = slots.resolve(graph, "positive", ["1.value", "2.value"])
+    slots.apply(graph, targets, "x")
+    assert graph["1"]["inputs"]["value"] == graph["2"]["inputs"]["value"] == "x"
+
+
+@pytest.mark.parametrize("spec, fragment", [
+    ("99.value", "not in the workflow"),
+    ("1.nope", "has no input"),
+    ("novalue", "is not '<node id>.<input>'"),
+    ({"class_type": "Text", "input": "value"}, "2 nodes"),
+    ({"class_type": "Missing", "input": "value"}, "no node"),
+    ("4.text", "wired from another node"),
+    ([], "empty target list"),
+])
+def test_slot_errors_are_specific(spec, fragment):
+    with pytest.raises(slots.SlotError, match=fragment):
+        slots.resolve(_graph(), "s", spec)
+
+
+# --------------------------------------------------------------------------- #
+# model packages — the conformance test: every folder under models/ must load
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("name", list_packages(MODELS_DIR))
+def test_every_model_package_loads(name):
+    pkg = load_package(MODELS_DIR / name)
+    assert pkg.name == name
+    assert len(pkg.guide) > 200
+    graph, resolved = gen_mod.build_graph(pkg, prompt="1girl, test", seed=7)
+    assert resolved["width"] > 0 and resolved["height"] > 0
+    # Building must not leave the source graph mutated.
+    assert pkg.graphs["generate"] != graph
+
+
+def _write_package(root: Path, manifest: str, graph: dict | None = None) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "model.yaml").write_text(manifest, encoding="utf-8")
+    (root / "guide.md").write_text("# Demo guide. Write tags.", encoding="utf-8")
+    (root / "wf.json").write_text(json.dumps(graph or _graph()), encoding="utf-8")
+    return root
+
+
+_MANIFEST = """
+name: demo
+negative: true
+operations:
+  generate:
+    workflow: wf.json
+    slots:
+      positive: "1.value"
+      negative: "2.value"
+      seed: "9:3.seed"
+      width: "5.width"
+      height: "5.height"
+    params:
+      steps: {slot: "6.steps", default: 20}
+    sizes:
+      tall: [768, 1280]
+      wide: [1280, 768]
+"""
+
+
+def _demo_graph() -> dict:
+    graph = _graph()
+    graph["5"] = {"class_type": "Latent", "inputs": {"width": 1, "height": 1}}
+    graph["6"] = {"class_type": "Sched", "inputs": {"steps": 1}}
+    return graph
+
+
+def test_package_fills_every_slot(tmp_path):
+    pkg = load_package(_write_package(tmp_path / "demo", _MANIFEST, _demo_graph()))
+    graph, resolved = gen_mod.build_graph(pkg, prompt="p", negative_prompt="n", seed=42,
+                                          size="wide", params={"steps": 30})
+    assert graph["1"]["inputs"]["value"] == "p"
+    assert graph["2"]["inputs"]["value"] == "n"
+    assert graph["9:3"]["inputs"]["seed"] == 42
+    assert (graph["5"]["inputs"]["width"], graph["5"]["inputs"]["height"]) == (1280, 768)
+    assert graph["6"]["inputs"]["steps"] == 30
+    assert resolved == {"size": "wide", "width": 1280, "height": 768, "params": {"steps": 30}}
+
+
+def test_package_defaults(tmp_path):
+    pkg = load_package(_write_package(tmp_path / "demo", _MANIFEST, _demo_graph()))
+    graph, resolved = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    assert resolved["size"] == "tall" and resolved["params"] == {"steps": 20}
+    assert graph["2"]["inputs"]["value"] == ""  # negative slot is cleared, not left stale
+
+
+@pytest.mark.parametrize("kwargs, fragment", [
+    ({"size": "huge"}, "unknown size"),
+    ({"params": {"cfg": 3}}, "unknown param"),
+    ({"params": {"steps": "many"}}, "param 'steps'"),
+    ({"prompt": "  "}, "prompt is empty"),
+])
+def test_build_graph_rejects_bad_input(tmp_path, kwargs, fragment):
+    pkg = load_package(_write_package(tmp_path / "demo", _MANIFEST, _demo_graph()))
+    args = {"prompt": "p", "seed": 1, **kwargs}
+    with pytest.raises(gen_mod.RenderInputError, match=fragment):
+        gen_mod.build_graph(pkg, **args)
+
+
+def test_package_with_unresolvable_slot_fails_at_load(tmp_path):
+    with pytest.raises(PackageError, match="node '5' is not in the workflow"):
+        load_package(_write_package(tmp_path / "demo", _MANIFEST))  # graph lacks node 5
+
+
+def test_package_missing_required_slot_fails_at_load(tmp_path):
+    manifest = _MANIFEST.replace('      negative: "2.value"\n', "")
+    with pytest.raises(PackageError, match="missing required slot.*negative"):
+        load_package(_write_package(tmp_path / "demo", manifest, _demo_graph()))
+
+
+def test_package_without_a_guide_fails_at_load(tmp_path):
+    root = _write_package(tmp_path / "demo", _MANIFEST, _demo_graph())
+    (root / "guide.md").write_text("   ", encoding="utf-8")
+    with pytest.raises(PackageError, match="guide.md is missing or empty"):
+        load_package(root)
+
+
+def test_ui_format_workflow_is_rejected(tmp_path):
+    with pytest.raises(PackageError, match="UI-format workflow"):
+        load_package(_write_package(tmp_path / "demo", _MANIFEST, {"nodes": [], "links": []}))
+
+
+# --------------------------------------------------------------------------- #
+# a generation against a fake ComfyUI
+# --------------------------------------------------------------------------- #
+
+def _png() -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 40, 90)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+class FakeComfy:
+    """Just enough of ComfyUI's HTTP API: /prompt, /history/{id}, /view."""
+
+    def __init__(self, *, polls_before_done: int = 2, outputs: dict | None = None,
+                 reject: dict | None = None, error: dict | None = None) -> None:
+        self.submitted: list[dict] = []
+        self.polls = 0
+        self.polls_before_done = polls_before_done
+        self.outputs = outputs if outputs is not None else {
+            "9": {"images": [{"filename": "temp.png", "subfolder": "", "type": "temp"},
+                             {"filename": "out.png", "subfolder": "x", "type": "output"}]}}
+        self.reject, self.error = reject, error
+        self.viewed: list[dict] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/prompt":
+            if self.reject:
+                return httpx.Response(400, json=self.reject)
+            self.submitted.append(json.loads(request.content))
+            return httpx.Response(200, json={"prompt_id": "pid-1", "node_errors": {}})
+        if path == "/history/pid-1":
+            self.polls += 1
+            if self.polls <= self.polls_before_done:
+                return httpx.Response(200, json={})
+            if self.error:
+                return httpx.Response(200, json={"pid-1": {"status": {
+                    "status_str": "error", "completed": False,
+                    "messages": [["execution_error", self.error]]}, "outputs": {}}})
+            return httpx.Response(200, json={"pid-1": {
+                "status": {"status_str": "success", "completed": True}, "outputs": self.outputs}})
+        if path == "/view":
+            self.viewed.append(dict(request.url.params))
+            return httpx.Response(200, content=_png())
+        return httpx.Response(404)
+
+
+def _client(fake) -> ComfyClient:
+    return ComfyClient("http://comfy.test", transport=httpx.MockTransport(fake))
+
+
+@pytest.fixture
+def pkg(tmp_path):
+    return load_package(_write_package(tmp_path / "demo", _MANIFEST, _demo_graph()))
+
+
+async def _run(fake, pkg, tmp_path, *, timeout: float = 5.0, **kwargs):
+    client = _client(fake)
+    gens, images = tmp_path / "generations", tmp_path / "images"
+    gen = await gen_mod.start(client, pkg, gens, prompt="p", **kwargs)
+    return await gen_mod.finish(client, gen, gens, images, timeout=timeout, poll=0.0), gens, images
+
+
+@pytest.mark.asyncio
+async def test_generation_end_to_end(pkg, tmp_path):
+    fake = FakeComfy()
+    gen, gens, images = await _run(fake, pkg, tmp_path, negative_prompt="n", seed=123,
+                                    scene="two friends, rain")
+
+    assert gen.status == "done" and gen.seed == 123
+    assert gen.scene == "two friends, rain"
+    assert "scene" not in json.dumps(fake.submitted[0])  # the sheet never reaches ComfyUI
+    sent = fake.submitted[0]["prompt"]
+    assert sent["1"]["inputs"]["value"] == "p" and sent["9:3"]["inputs"]["seed"] == 123
+    # Saved outputs are preferred over temp previews, and land under our own id.
+    assert fake.viewed[0]["filename"] == "out.png"
+    assert Path(gen.images[0]) == images / f"{gen.id}.png"
+    assert Path(gen.images[0]).read_bytes() == _png()
+    # The sidecar round-trips, so a later call can find the generation.
+    assert gen_mod.load_generation(gens, gen.id) == gen
+
+
+@pytest.mark.asyncio
+async def test_generation_gets_a_random_seed_when_omitted(pkg, tmp_path):
+    gen, _, _ = await _run(FakeComfy(), pkg, tmp_path)
+    assert 0 <= gen.seed < 2**32
+
+
+@pytest.mark.asyncio
+async def test_slow_render_stays_running_and_resumes(pkg, tmp_path):
+    fake = FakeComfy(polls_before_done=3)
+    client = _client(fake)
+    gens, images = tmp_path / "generations", tmp_path / "images"
+    gen = await gen_mod.start(client, pkg, gens, prompt="p")
+
+    gen = await gen_mod.finish(client, gen, gens, images, timeout=0.0, poll=0.0)
+    assert gen.status == "running" and not gen.images
+
+    reloaded = gen_mod.load_generation(gens, gen.id)
+    done = await gen_mod.finish(client, reloaded, gens, images, timeout=5.0, poll=0.0)
+    assert done.status == "done" and Path(done.images[0]).is_file()
+
+
+@pytest.mark.asyncio
+async def test_finished_without_images_is_reported(pkg, tmp_path):
+    gen, _, _ = await _run(FakeComfy(outputs={}), pkg, tmp_path)
+    assert gen.status == "failed" and "no image" in gen.error
+
+
+@pytest.mark.asyncio
+async def test_execution_error_names_the_node(pkg, tmp_path):
+    fake = FakeComfy(error={"node_id": "12", "node_type": "KSampler",
+                            "exception_message": "CUDA out of memory"})
+    gen, _, _ = await _run(fake, pkg, tmp_path)
+    assert gen.status == "failed"
+    assert "node 12 (KSampler): CUDA out of memory" in gen.error
+
+
+@pytest.mark.asyncio
+async def test_validation_error_is_flattened(pkg, tmp_path):
+    fake = FakeComfy(reject={
+        "error": {"message": "Prompt outputs failed validation"},
+        "node_errors": {"8": {"class_type": "UNETLoader", "errors": [
+            {"message": "Value not in list", "details": "unet_name: 'x' not in [...]"}]}}})
+    with pytest.raises(ComfyRejected, match=r"node 8 \(UNETLoader\): unet_name"):
+        await gen_mod.start(_client(fake), pkg, tmp_path / "g", prompt="p")
+
+
+@pytest.mark.asyncio
+async def test_unreachable_comfyui_says_so(pkg, tmp_path):
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(ComfyUnreachable, match="did not answer"):
+        await gen_mod.start(_client(refuse), pkg, tmp_path / "g", prompt="p")
+
+
+@pytest.mark.parametrize("bad_id", ["../secret", "a/b", "C:\\x", "x.json", ""])
+def test_generation_id_cannot_escape_the_directory(tmp_path, bad_id):
+    assert gen_mod.load_generation(tmp_path, bad_id) is None
+
+
+@pytest.mark.asyncio
+async def test_auth_header_is_sent_on_every_request(pkg, tmp_path):
+    fake, seen = FakeComfy(), []
+
+    def record(request):
+        seen.append(request.headers.get("authorization"))
+        return fake(request)
+
+    client = ComfyClient("http://comfy.test", auth="Bearer s3cret",
+                         transport=httpx.MockTransport(record))
+    gen = await gen_mod.start(client, pkg, tmp_path / "g", prompt="p")
+    gen = await gen_mod.finish(client, gen, tmp_path / "g", tmp_path / "i", timeout=5.0, poll=0.0)
+    assert gen.status == "done"
+    assert len(seen) >= 3 and set(seen) == {"Bearer s3cret"}  # /prompt, /history, /view
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auth, fragment", [
+    ("", "no credential is set"),
+    ("Bearer wrong", "the configured credential was refused"),
+])
+async def test_refused_credentials_are_explained_without_leaking(pkg, tmp_path, auth, fragment):
+    client = ComfyClient("http://comfy.test", auth=auth,
+                         transport=httpx.MockTransport(lambda r: httpx.Response(401)))
+    with pytest.raises(ComfyUnauthorized, match=fragment) as err:
+        await gen_mod.start(client, pkg, tmp_path / "g", prompt="p")
+    assert "wrong" not in str(err.value)

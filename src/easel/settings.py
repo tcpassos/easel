@@ -1,0 +1,51 @@
+"""Plugin settings, read from environment variables.
+
+Every path is absolute. An MCP server is started by its client with a working
+directory that is usually NOT the project root, so nothing here may depend on cwd.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _path(var: str, default: Path) -> Path:
+    raw = os.environ.get(var, "").strip()
+    return Path(raw).expanduser().resolve() if raw else default
+
+
+@dataclass(frozen=True)
+class PluginSettings:
+    comfyui_url: str
+    #: Value of the Authorization header sent to ComfyUI, e.g. "Bearer <token>" or
+    #: "Basic <base64>". Empty for a local ComfyUI. Needed for one exposed on the
+    #: internet (a cloud pod), which must sit behind a proxy that checks it.
+    comfyui_auth: str
+    models_dir: Path
+    data_dir: Path
+    model: str
+    #: Seconds one tool call waits for a render before handing back a "running" generation.
+    #: Kept under typical MCP client tool timeouts; `get_generation` resumes the wait.
+    render_wait: float
+
+    @property
+    def images_dir(self) -> Path:
+        return self.data_dir / "images"
+
+    @property
+    def generations_dir(self) -> Path:
+        return self.data_dir / "generations"
+
+
+def load_settings() -> PluginSettings:
+    return PluginSettings(
+        comfyui_url=os.environ.get("EASEL_COMFYUI_URL", "http://127.0.0.1:8188").strip(),
+        comfyui_auth=os.environ.get("EASEL_COMFYUI_AUTH", "").strip(),
+        models_dir=_path("EASEL_MODELS_DIR", PROJECT_ROOT / "models"),
+        data_dir=_path("EASEL_DATA_DIR", PROJECT_ROOT / "data"),
+        model=os.environ.get("EASEL_MODEL", "anima").strip(),
+        render_wait=float(os.environ.get("EASEL_RENDER_WAIT", "100")),
+    )

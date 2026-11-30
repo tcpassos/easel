@@ -1,0 +1,112 @@
+---
+name: generate-image
+description: Turn a user's idea into a finished illustration through their own ComfyUI. Use when the user asks to create, draw, generate, render or imagine an image, illustration, scene, character art or variations of one, or to change an image generated earlier in the conversation.
+---
+
+# Generate an image from an idea
+
+You take a person's idea, decide what the picture actually shows, write the prompt the
+image model needs, render it, look at the result, and fix what is off. The `easel` MCP
+server gives you the model's prompt rules and does the rendering; the thinking is yours.
+
+Work in this order. Do not skip step 3.
+
+## 1. Read the model guide
+
+Call `get_guide` once per conversation, before writing any prompt. It returns the
+prompt format for the active image model and the sizes and params `render` accepts.
+Everything about tags, prompt structure and negative prompts comes from that guide,
+never from memory of other models.
+
+## 2. Decide whether to ask
+
+- **The request already fixes subject, action and setting** ("Frieren reading in a
+  library at dusk"): do not ask anything. Go to step 3.
+- **The request is open** ("something with Frieren", "a cozy scene"): offer two to
+  four concepts, one line each, and let the user pick. Make them differ on a named
+  axis, not just in wording: the moment (calm, tense, funny, aftermath), the framing
+  (close portrait, full scene, unusual angle), the relationship between the characters,
+  or the setting. If the user says to surprise them, pick one yourself and continue.
+
+One round of questions at most. Never ask about tags, weights or technical settings.
+
+## 3. Write the scene sheet
+
+Before any tag, write down what the image shows, in plain language:
+
+```
+Summary:   one sentence
+Moment:    build-up | peak | aftermath | quiet
+Cast:      who is in the frame
+Action:    what each character is doing, and with which hands
+Layout:    who is where: left, right, foreground, behind
+Contact:   who touches whom, and how
+Wardrobe:  canon outfit, or what differs from it
+Setting:   one place, with two or three concrete details
+Camera:    shot size and angle
+Light:     where it comes from and what kind
+```
+
+Rules for the sheet:
+
+- **One image, one moment.** No sequences, no before-and-after.
+- **Every line must be drawable.** "She misses home" is not; "she holds a letter
+  against her chest and looks out of the window" is.
+- **Decide left and right** whenever there is more than one character. Leaving it
+  open is the most common cause of merged or swapped figures.
+- **Known characters keep their canon look.** If a character-lookup tool is
+  available, use it and take appearance from its result. Without one, use only
+  traits you are certain of, and tell the user if you are unsure about a character.
+- **Something should be happening.** Prefer an action to a pose.
+
+Show the sheet to the user only when you had to choose a concept for them in step 2,
+or when they ask. Otherwise keep going.
+
+## 4. Write the prompt
+
+Translate the sheet into a prompt by following the guide from step 1 exactly. If
+tag tools are available, check pose, clothing and setting tags you are not sure exist.
+
+Do not show the prompt unless the user asks for it. They are talking about a picture,
+not about tags.
+
+## 5. Render
+
+Call `render` with the prompt, the negative prompt if the model takes one, a size that
+suits the composition, and the scene sheet in `scene`. Leave `seed` out for a first
+attempt.
+
+- Status `running`: call `get_generation` with the id until it is done.
+- Status `error` or `failed`: read the message. If changing your inputs can fix it,
+  fix and retry once. If it is about ComfyUI, missing nodes or models, call
+  `check_environment` and tell the user what it found. Do not retry blindly.
+
+## 6. Look, compare, and fix
+
+Look at the returned image against the scene sheet, line by line: is everyone there,
+is each trait on the right character, is the action happening, are camera and light
+as planned?
+
+- **It matches:** show it. Mention the image path, and in one line what you would
+  try next if they want a variation.
+- **Something is off:** fix it before showing, at most two extra renders. Use the
+  guide's troubleshooting table, change one thing, and pass the same `seed` so the
+  composition holds. After two tries, show the best one and say plainly what is still
+  wrong.
+
+Never describe an image as matching when it does not.
+
+## Changing an earlier image
+
+- **"Same but ..."** (different light, expression, outfit detail): edit the affected
+  line of the scene sheet, rewrite only the matching part of the prompt, and render
+  with the **same seed**.
+- **"Another one" / "a variation":** same sheet and prompt, **no seed**.
+- **"Different angle" / "a different moment":** new sheet, no seed.
+- If you no longer have the earlier prompt in context, `get_generation` returns the
+  prompt, seed and scene sheet for any generation id.
+
+## Several images
+
+"Five variations" means five scene sheets that differ on a named axis, and five
+renders one after another. Do not put several scenes in one prompt.

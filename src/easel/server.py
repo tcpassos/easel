@@ -1,0 +1,231 @@
+"""The plugin's MCP server (stdio).
+
+Run with `python -m easel.server`. The tool set is fixed and model-agnostic:
+which image model is driven, and how, comes from the active model package
+(`models/<name>/`). stdout belongs to the MCP protocol, so logging goes to stderr.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import sys
+from typing import Any
+
+from mcp.server.mcpserver import Image, MCPServer
+
+from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
+from easel.render import generate as gen_mod
+from easel.render.client import ComfyClient, ComfyError
+from easel.render.generate import Generation, RenderInputError
+from easel.settings import PluginSettings, load_settings
+
+logger = logging.getLogger("easel.server")
+
+INSTRUCTIONS = """\
+Generates images with the user's own ComfyUI. Call `get_guide` first, once per
+conversation: it returns how to write a prompt for the active image model and which
+sizes and params `render` accepts. Then `render`. If a render comes back "running",
+call `get_generation`. If a render fails for a reason you cannot fix by changing the
+inputs, call `check_environment`."""
+
+mcp = MCPServer("easel", instructions=INSTRUCTIONS)
+
+#: Longest side of the preview handed back to the agent. The full image stays on disk.
+PREVIEW_MAX_SIDE = 1024
+
+_settings: PluginSettings | None = None
+_package: ModelPackage | None = None
+
+
+def settings() -> PluginSettings:
+    global _settings
+    if _settings is None:
+        _settings = load_settings()
+    return _settings
+
+
+def package() -> ModelPackage:
+    """The active model package, loaded and validated on first use."""
+    global _package
+    if _package is None:
+        cfg = settings()
+        root = cfg.models_dir / cfg.model
+        if not root.is_dir():
+            available = ", ".join(list_packages(cfg.models_dir)) or "none"
+            raise PackageError(f"model package '{cfg.model}' not found in {cfg.models_dir} "
+                               f"(available: {available})")
+        _package = load_package(root)
+    return _package
+
+
+def _client() -> ComfyClient:
+    cfg = settings()
+    return ComfyClient(cfg.comfyui_url, auth=cfg.comfyui_auth)
+
+
+def _preview(path: str) -> Image | None:
+    """A downscaled JPEG of a saved image, small enough to travel in a tool result."""
+    try:
+        from PIL import Image as PILImage
+
+        with PILImage.open(path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((PREVIEW_MAX_SIDE, PREVIEW_MAX_SIDE))
+            buffer = io.BytesIO()
+            img.save(buffer, format="JPEG", quality=85)
+        return Image(data=buffer.getvalue(), format="jpeg")
+    except Exception:  # a preview is a convenience; the file path is the real result
+        logger.exception("could not build a preview for %s", path)
+        return None
+
+
+def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
+    """Tool result for a generation: a JSON summary, plus a preview once it is done.
+
+    `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
+    is picking a generation back up rather than one that just sent them.
+
+    The tools returning this opt out of structured output: the SDK can turn a mixed
+    text + Image list into content blocks, but cannot serialize an Image into a schema."""
+    summary: dict[str, Any] = {
+        "generation_id": gen.id, "status": gen.status, "model": gen.model, "seed": gen.seed,
+        "size": gen.size, "width": gen.width, "height": gen.height, "params": gen.params,
+    }
+    if with_inputs:
+        summary["scene"] = gen.scene
+        summary["prompt"] = gen.prompt
+        summary["negative_prompt"] = gen.negative_prompt
+    if gen.status == "running":
+        summary["next"] = "Still rendering. Call get_generation with this generation_id."
+    elif gen.status == "failed":
+        summary["error"] = gen.error
+    else:
+        summary["image_path"] = gen.images[0]
+        if len(gen.images) > 1:
+            summary["all_images"] = gen.images
+    result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
+    if gen.status == "done":
+        preview = _preview(gen.images[0])
+        if preview is not None:
+            result.append(preview)
+    return result
+
+
+def _fail(exc: Exception) -> list[Any]:
+    return [json.dumps({"status": "error", "kind": type(exc).__name__, "error": str(exc)},
+                       ensure_ascii=False, indent=2)]
+
+
+@mcp.tool()
+def get_guide() -> str:
+    """Start here. Returns how to write a prompt for the active image model, plus the
+    sizes and params `render` accepts. Read it before writing any prompt; one call per
+    conversation is enough."""
+    try:
+        pkg = package()
+    except PackageError as exc:
+        return _fail(exc)[0]
+    op = pkg.operation(gen_mod.OPERATION)
+    lines = [f"# Model: {pkg.name}", ""]
+    lines += ["Takes a negative prompt." if pkg.negative
+              else "Does NOT take a negative prompt; do not pass one.", ""]
+    lines += ["## Sizes for `render`"]
+    lines += [f"- `{name}`: {w}x{h}" + (" (default)" if i == 0 else "")
+              for i, (name, (w, h)) in enumerate(op.sizes.items())]
+    lines += ["", "## Params for `render` (override only when the user asks)"]
+    lines += [f"- `{name}`: default `{spec.default}`"
+              for name, spec in op.params.items()] or ["- none"]
+    lines += ["", "---", "", pkg.guide, ""]
+    return "\n".join(lines)
+
+
+@mcp.tool(structured_output=False)
+async def render(prompt: str, negative_prompt: str | None = None, seed: int | None = None,
+                 size: str | None = None, params: dict[str, Any] | None = None,
+                 scene: str | None = None) -> list[Any]:
+    """Render one image with the active model and return it. Read `get_guide` first.
+
+    Args:
+        prompt: The full positive prompt, exactly as the model should receive it.
+        negative_prompt: Negative prompt. Only for models that take one (see get_guide).
+        seed: Omit for a fresh random seed. Pass the seed of an earlier generation to
+            reproduce it or to change one thing while keeping the composition.
+        size: One of the size names from get_guide. Omit for the default.
+        params: Overrides for the tunable params from get_guide.
+        scene: The scene sheet this prompt was written from, in plain language. Stored
+            with the generation so the scene can be revised later. Not sent to the model.
+
+    Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
+    render outlasts this call the status is "running": call get_generation to collect it.
+    """
+    cfg = settings()
+    try:
+        client = _client()
+        gen = await gen_mod.start(client, package(), cfg.generations_dir, prompt=prompt,
+                                  negative_prompt=negative_prompt, seed=seed, size=size,
+                                  params=params, scene=scene)
+        gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+                                   timeout=cfg.render_wait)
+    except (ComfyError, PackageError, RenderInputError) as exc:
+        return _fail(exc)
+    return _report(gen)
+
+
+@mcp.tool(structured_output=False)
+async def get_generation(generation_id: str) -> list[Any]:
+    """Fetch a generation by id, with its image, seed, prompt and scene sheet. If it is
+    still rendering, wait for it (up to the same budget as `render`). Use this to collect
+    a slow render, or to pick an earlier image back up before revising it."""
+    cfg = settings()
+    gen = gen_mod.load_generation(cfg.generations_dir, generation_id)
+    if gen is None:
+        return _fail(LookupError(f"no generation with id '{generation_id}'"))
+    try:
+        gen = await gen_mod.finish(_client(), gen, cfg.generations_dir, cfg.images_dir,
+                                   timeout=cfg.render_wait)
+    except ComfyError as exc:
+        return _fail(exc)
+    return _report(gen, with_inputs=True)
+
+
+@mcp.tool()
+async def check_environment() -> str:
+    """Check that the plugin can render: the model package loads, ComfyUI answers, and
+    every node type the workflows use is installed. Run this when a render fails."""
+    cfg = settings()
+    report: dict[str, Any] = {"comfyui_url": cfg.comfyui_url,
+                              "comfyui_auth": "set" if cfg.comfyui_auth else "not set",
+                              "model": cfg.model,
+                              "data_dir": str(cfg.data_dir)}
+    try:
+        pkg = package()
+        report["package"] = "ok"
+    except PackageError as exc:
+        report["package"] = f"error: {exc}"
+        return json.dumps(report, ensure_ascii=False, indent=2)
+    try:
+        installed = await _client().node_types()
+        report["comfyui"] = "ok"
+    except ComfyError as exc:
+        report["comfyui"] = f"error: {exc}"
+        return json.dumps(report, ensure_ascii=False, indent=2)
+    missing: dict[str, list[str]] = {}
+    for op_name, graph in pkg.graphs.items():
+        used = {n.get("class_type") for n in graph.values() if isinstance(n, dict)}
+        absent = sorted(t for t in used if t and t not in installed)
+        if absent:
+            missing[op_name] = absent
+    report["missing_node_types"] = missing or "none"
+    report["ready"] = not missing
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
