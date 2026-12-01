@@ -533,7 +533,23 @@ async def connect(url: str | None = None) -> str:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    mcp.run()
+    cfg = settings()
+    if cfg.transport == "stdio":
+        mcp.run()
+        return
+    if cfg.transport != "http":
+        sys.exit(f"EASEL_TRANSPORT must be 'stdio' or 'http', not '{cfg.transport}'")
+    import uvicorn
+
+    from easel import http
+
+    try:
+        app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token)
+    except http.HttpConfigError as exc:
+        sys.exit(f"easel: {exc}")
+    logger.info("serving MCP at http://%s:%d/mcp (token %s)", cfg.http_host, cfg.http_port,
+                "required" if cfg.http_token else "not required")
+    uvicorn.run(app, host=cfg.http_host, port=cfg.http_port, log_level="info")
 
 
 if __name__ == "__main__":

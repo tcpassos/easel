@@ -70,6 +70,10 @@ All through environment variables.
 | `EASEL_VOCAB_DIR` | `<repo>/vocabularies` | Where tag vocabularies live |
 | `EASEL_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
 | `EASEL_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
+| `EASEL_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
+| `EASEL_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
+| `EASEL_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
+| `EASEL_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
 
 ### Remote ComfyUI
 
@@ -81,6 +85,30 @@ easel sends the credential only over HTTPS, or over plain HTTP to this machine.
 
 easel waits for renders by polling with short requests, so proxies that cut long
 connections (such as a 100-second limit) do not interrupt it.
+
+### Serving over HTTP
+
+By default the MCP client starts easel and talks to it over stdio. To run easel on
+another machine, such as a cloud pod next to ComfyUI, serve it over streamable HTTP:
+
+```bash
+export EASEL_TRANSPORT=http EASEL_HTTP_HOST=0.0.0.0 EASEL_HTTP_PORT=8765
+export EASEL_HTTP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export EASEL_COMFYUI_URL=http://127.0.0.1:8188 EASEL_DATA_DIR=/workspace/easel-data
+uv run --project /path/to/easel python -m easel.server
+```
+
+The client connects to `http://<host>:8765/mcp` and sends `Authorization: Bearer <token>`.
+Anyone who reaches the endpoint can queue renders, so easel refuses to bind to a
+non-loopback address without a token. With easel on the same machine as ComfyUI,
+ComfyUI's own port need not be exposed at all. The alternative to a token is binding to
+`127.0.0.1` and reaching the server through an SSH tunnel.
+
+Behind a plain-HTTP port the token travels in clear; put the endpoint behind HTTPS
+(the Runpod proxy URL is HTTPS) or a tunnel.
+
+The server keeps one ComfyUI address, one model and one data directory for everyone
+connected: `connect` from one client changes it for all. Serve one user per process.
 
 ## A model package
 

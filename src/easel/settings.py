@@ -31,6 +31,13 @@ class PluginSettings:
     #: Seconds one tool call waits for a render before handing back a "running" generation.
     #: Kept under typical MCP client tool timeouts; `get_generation` resumes the wait.
     render_wait: float
+    #: "stdio" (the default: the MCP client starts easel itself) or "http" (streamable
+    #: HTTP, for a client on another machine; see easel.http).
+    transport: str = "stdio"
+    http_host: str = "127.0.0.1"
+    http_port: int = 8765
+    #: Bearer token every HTTP request must carry. Required unless bound to loopback.
+    http_token: str = ""
 
     @property
     def images_dir(self) -> Path:
@@ -50,4 +57,8 @@ def load_settings() -> PluginSettings:
         data_dir=_path("EASEL_DATA_DIR", PROJECT_ROOT / "data"),
         model=os.environ.get("EASEL_MODEL", "anima").strip(),
         render_wait=float(os.environ.get("EASEL_RENDER_WAIT", "100")),
+        transport=os.environ.get("EASEL_TRANSPORT", "stdio").strip().lower() or "stdio",
+        http_host=os.environ.get("EASEL_HTTP_HOST", "127.0.0.1").strip() or "127.0.0.1",
+        http_port=int(os.environ.get("EASEL_HTTP_PORT", "8765")),
+        http_token=os.environ.get("EASEL_HTTP_TOKEN", "").strip(),
     )
