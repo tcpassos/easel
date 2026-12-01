@@ -92,6 +92,10 @@ hourly rate as a new one, so it needs the same yes. This holds even when they as
 for the environment in the first place: the request is not the approval of a price
 they have not seen.
 
+The one case where you need not ask again: the user's own message already approved a
+specific pod at a specific price, and your read shows that same pod and price. Say the
+price you read and go ahead.
+
 ## 5. Create or start, then wait for ComfyUI
 
 **Create** with:
@@ -138,8 +142,10 @@ From here the `generate-image` skill takes over.
 
 ## 7. Put it away
 
-When the user says they are done, or asks to stop or shut down, offer the three states
-and what each one means, then do the one they choose and confirm it with a fresh read:
+When the user says they are done, offer the three states and what each one means,
+then do the one they choose and confirm it with a fresh read. If they already said
+which state they want ("stop it when you finish"), do that one, confirm it with a
+read, and state its consequence from the table; do not offer the menu.
 
 | State | GPU charge | Models on the volume | Coming back |
 |---|---|---|---|
@@ -149,6 +155,9 @@ and what each one means, then do the one they choose and confirm it with a fresh
 
 After a stop or terminate, call `connect` with no address so easel returns to its
 default ComfyUI.
+
+A stopped pod's disk keeps being billed. Quote that rate only if a read gave it to
+you; otherwise say that it is billed and that you did not read the rate.
 
 If you created or started a pod in this conversation and the conversation is ending
 without the user choosing, say plainly that it is still running and what it costs per

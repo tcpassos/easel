@@ -131,3 +131,28 @@ def test_tag_tools_do_not_apply_to_a_prose_model(tools, monkeypatch):
     for raw in (tools.check_tags(["1girl"]), tools.search_tags("hat")):
         report = json.loads(raw)
         assert report["status"] == "not_applicable" and "plain language" in report["reason"]
+
+
+@pytest.mark.parametrize("name", list_packages(PROJECT_ROOT / "models"))
+def test_guide_examples_only_use_tags_the_vocabulary_knows(name):
+    """A guide teaches by example, so an invented tag in an example gets copied.
+
+    Every comma-separated tag line inside the guide's code blocks must hold only tags
+    that `check_tags` would accept (prose lines, which end in a full stop, are skipped).
+    """
+    import re
+
+    pkg = load_package(PROJECT_ROOT / "models" / name)
+    if not pkg.vocabulary:
+        pytest.skip("prose-only model")
+    vocabulary = vocab.load(VOCAB_DIR, pkg.vocabulary)
+    invalid = []
+    for block in re.findall(r"```\n(.*?)```", pkg.guide, flags=re.DOTALL):
+        for line in block.splitlines():
+            if "," not in line or line.rstrip().endswith(".") or "<" in line:
+                continue
+            for tag in line.split(","):
+                result = vocabulary.check(tag.strip())
+                if result["status"] in ("not_found", "alias"):
+                    invalid.append((tag.strip(), result.get("use") or result.get("suggestions")))
+    assert invalid == []

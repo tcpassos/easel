@@ -33,8 +33,11 @@ One line, in this order:
    the name alone is ambiguous (`fern (sousou no frieren)`). Confirm it with
    `check_tags`, or find it with `search_tags` and kind `character`.
 5. the series name, once, lowercase with spaces
-6. at most one pose or interaction tag for the whole scene (`holding hands`,
-   `sitting`, `hug from behind`)
+6. at most one pose or interaction tag: the one the image is about (`holding hands`,
+   `hug from behind`, `eating`). It may be something only one character does; the
+   sentences say who. Prefer the specific action to a generic posture such as
+   `sitting`, which adds nothing the sentences do not already say.
+7. for an image with no people, `scenery` after `no humans`
 
 Block 1 holds only facts about **the whole image**. Never put one character's hair,
 eyes, clothes or expression here: a loose tag cannot say whose it is, and the model
@@ -66,15 +69,17 @@ An image with no people: write one or two sentences describing the place or obje
 One comma-separated line: setting, then light, then camera. One setting, one shot
 size, at most one angle.
 
-`village street, stone pavement, lanterns, rain, puddles, dusk, cowboy shot, from side`
+`street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side`
 
 ## Tag spelling
 
 - Lowercase, spaces instead of underscores: `long hair`, `hug from behind`.
 - Score tags keep the underscore: `score_7`.
 - Use tags that exist. An invented tag is ignored at best. Before rendering, pass
-  the character, series, pose and clothing tags you plan to use to `check_tags`, and
-  use `search_tags` to find the tag for an idea. Do not check quality or rating tags.
+  every tag of blocks 1 and 3 to `check_tags` in one call (characters, series, the
+  pose tag, setting, light and camera), leaving out only the quality and rating tags.
+  Use `search_tags` to find the tag for an idea.
+- Tags are singular: `lantern`, `puddle`, `ceiling light`, not their plurals.
 - A tag that is not found, or that has few posts, is better said in the character's
   sentence, where plain language is always understood.
 - A bare first name can be a different tag: `fern` is a plant, the character is
@@ -92,6 +97,9 @@ size, at most one angle.
   expression gives a stiff image. Name the action and where the hands are.
 - **Expression as visible cues.** `blush`, half-closed eyes, a small smile, looking
   away. Not "happy", "intimate", "melancholic".
+- **Say where each character looks.** Left unsaid, characters tend to look at the
+  viewer, even mid-action. Name the target in the sentence: "looks down at the book",
+  "watches the fire", "looks at Fern".
 - **Facing the camera is `looking at viewer`.** Never write "at the camera": it
   draws a camera.
 - **State each trait once.** Appearance goes in the "with ..." and "wearing ..." parts
@@ -125,7 +133,8 @@ a character in block 2 and unlike one in block 1:
 - Say the scale outright when it matters ("towers over the boy", "fills the upper half
   of the image"). Relative size is the thing these scenes most often get wrong.
 
-This was rendered once and came out as written, with a boy and a giant mecha:
+A near-identical prompt was rendered once and came out as written, with a boy and a
+giant mecha:
 
 ```
 masterpiece, best quality, score_7, safe, 1boy, ikari shinji, eva 01, neon genesis evangelion, looking up
@@ -134,7 +143,7 @@ In the foreground at the bottom center, seen from behind, Ikari Shinji, a boy wi
 
 Behind the catwalk and facing him, EVA 01, a giant purple humanoid mecha with green accents and a single horn on its forehead, towers over the boy, its huge head and shoulders filling the upper half of the image.
 
-hangar, catwalk, railing, steel beams, industrial pipes, ceiling lights, backlighting, wide shot, from below
+hangar, railing, industrial pipe, ceiling light, backlighting, wide shot, from below
 ```
 
 ## Pose and interaction tags
@@ -164,7 +173,7 @@ These are the forms the model knows. Film terms such as "rim lighting",
 Use this as is:
 
 ```
-worst quality, low quality, score_1, score_2, score_3, bad anatomy, extra limbs, fused bodies, merged characters, bad hands, extra fingers, deformed, text, watermark, signature, logo, artist name
+worst quality, low quality, score_1, score_2, score_3, bad anatomy, bad hands, extra digits, extra arms, deformed, blurry, jpeg artifacts, english text, watermark, signature, logo, artist name
 ```
 
 Add to it only to fix something you saw in a rendered image.
@@ -201,7 +210,7 @@ masterpiece, best quality, score_7, safe, 1girl, frieren, sousou no frieren, sit
 
 Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt, a white skirt and black pantyhose, sits sideways in a wooden chair with her legs tucked up, holding an open book in both hands and reading with half-closed eyes and a faint smile.
 
-library, bookshelf, wooden floor, window, sunbeam, dust motes, late afternoon, cowboy shot, from side
+library, bookshelf, wooden floor, window, sunbeam, light particles, evening, cowboy shot, from side
 ```
 
 ### Two characters
@@ -215,10 +224,10 @@ On the left, Fern, with long purple hair, blunt bangs and purple eyes, wearing a
 
 On the right, Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt and a white skirt, walks with her shoulder against Fern's, eyes down on an open grimoire held in both hands.
 
-village street, stone pavement, lanterns, rain, puddles, dusk, cowboy shot, from side
+street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side
 ```
 
-This prompt was rendered and gave the scene as written. Note what it does:
+A near-identical prompt was rendered and gave the scene as written. Note what it does:
 `shared umbrella` is the one scene-wide tag in block 1; each girl is named once, with
 her look and her action in the same sentence; each sentence opens with left or right;
 and who holds the umbrella is stated outright.
@@ -230,7 +239,8 @@ and who holds the umbrella is stated outright.
 | The image is split into two panels, like a comic | A character is described twice. Name and describe each one exactly once |
 | A trait or action landed on the wrong character | It was in block 1, or the character is described in two places. Put it in its owner's sentence only |
 | Two figures merged, or one is missing | Shot is too tight. Use `wide shot`, shorten each segment, state left and right |
-| The action is not happening | Name it in the sentence, then add or weight the one pose tag |
+| The action is not happening | Name it in the sentence, and make the block-1 pose tag that action, weighted, replacing a generic one (`sitting` becomes `(eating:2)`). That is one change |
+| Characters look at the viewer when they should not | Name what each one looks at in their sentence |
 | A camera or other object appeared | Remove the literal word (camera, frame, lens) from the sentences |
 | Wrong mood or flat light | Replace mood words with one or two light tags from the list |
 | Stiff, posed figures | Describe an action with the hands instead of a posture |
