@@ -54,9 +54,11 @@ Rules for the sheet:
   against her chest and looks out of the window" is.
 - **Decide left and right** whenever there is more than one character. Leaving it
   open is the most common cause of merged or swapped figures.
-- **Known characters keep their canon look.** Use only traits you are certain of,
-  and tell the user if you are unsure about a character. If a character-lookup tool
-  is available, take the appearance from it instead.
+- **Known characters keep their canon look.** Before writing the sheet, look the
+  characters up as the guide says (for a tag-based model, pass their tags to
+  `check_tags`). When that returns what the character looks like, take appearance and
+  outfit from there. When it does not, use only traits you are certain of, and tell
+  the user if you are unsure about a character.
 - **Something should be happening.** Prefer an action to a pose.
 
 Show the sheet to the user only when you had to choose a concept for them in step 2,

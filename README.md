@@ -33,7 +33,7 @@ changes.
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
-| `check_tags` | Verify tags against the vocabulary the model was trained on; suggests the nearest real tags |
+| `check_tags` | Verify tags against the vocabulary the model was trained on; suggests the nearest real tags. For a known character, also returns series, appearance and usual outfit |
 | `search_tags` | Find the tag for an idea, optionally narrowed by kind (character, pose, garment, ...) |
 
 ## Setup
@@ -106,3 +106,26 @@ node, or an empty guide stops the server with a message naming the problem.
 
 To use your own workflow, replace `generate.json`, point the slots at the nodes that
 hold each literal value, and run `check_environment`.
+
+## Rebuilding the Danbooru vocabulary
+
+The data in `vocabularies/danbooru/` is generated and committed. Two scripts rebuild
+parts of it from the public Danbooru API, one request per second:
+
+```bash
+uv run python scripts/build_taxonomy.py --discover   # show wiki pages and subsections
+uv run python scripts/build_taxonomy.py              # taxonomy.json: the kind of each tag
+# characters.json, from a local copy of the CC0 dataset isek-ai/danbooru-tags-2024 (sfw files)
+uv run --with duckdb python scripts/build_characters.py --dump data/datasets/danbooru-tags-2024-sfw
+# ... or from the API, for characters newer than the dataset
+uv run python scripts/build_characters.py --top 500 --resume
+```
+
+`taxonomy.json` maps (wiki page, subsection) to a kind, and flags tags that appear on
+the sexual wiki pages as `explicit` instead of giving them a kind of their own.
+
+`characters.json` holds, per character, the appearance and clothing tags shared by
+most of their pictures (all of them when built from the dataset, the 100 most recent
+when built from the API). The sample is restricted to pictures of the
+character alone and rated general, and only tags classed as appearance or ordinary
+clothing are kept. Read the diff before committing a rebuild.

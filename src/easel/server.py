@@ -154,7 +154,8 @@ def get_guide() -> str:
     if pkg.vocabulary:
         lines += ["", f"## Tags (`{pkg.vocabulary}` vocabulary)",
                   "- `check_tags`: verify character, series, pose and clothing tags first.",
-                  "- `search_tags`: find the tag for an idea, optionally by kind."]
+                  "- `search_tags`: find the tag for an idea. Kinds: "
+                  + ", ".join(f"`{k}`" for k in _search_kinds(pkg.vocabulary)) + "."]
     lines += ["", "---", "", pkg.guide, ""]
     return "\n".join(lines)
 
@@ -272,6 +273,13 @@ async def check_environment(wait_seconds: int = 0) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
+def _search_kinds(name: str) -> list[str]:
+    try:
+        return vocab.load(settings().vocab_dir, name).filters()
+    except vocab.VocabularyError:
+        return []
+
+
 def _vocabulary() -> vocab.Vocabulary | str:
     """The active model's tag vocabulary, or the reason the tag tools do not apply."""
     try:
@@ -300,7 +308,9 @@ def check_tags(tags: list[str]) -> str:
 
     Each result has a `status`:
       ok           a real tag. `posts` says how common it is: under about 500 the model
-                   knows it weakly, so also say the same thing in a sentence
+                   knows it weakly, so also say the same thing in a sentence. For a
+                   character it may carry `character`: the series, and the appearance
+                   and usual outfit seen in most pictures of them, to describe them from
       alias        not the canonical spelling; write the tag in `use` instead
       not_found    not a tag the model learned. Pick one of `suggestions`, or drop the
                    tag and describe it in the character's sentence
@@ -329,8 +339,8 @@ def search_tags(query: str, kind: str | None = None, limit: int = 10) -> str:
 
     Args:
         query: Words the tag should contain.
-        kind: Narrow the results: `character`, `series`, `pose`, `garment`, `framing`,
-            `lighting` or `background`. Omit to search everything.
+        kind: Narrow the results to one kind of tag. `get_guide` lists the kinds this
+            model's vocabulary offers. Omit to search everything.
         limit: How many results, up to 30.
     """
     vocabulary = _vocabulary()

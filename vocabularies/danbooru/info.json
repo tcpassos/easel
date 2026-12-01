@@ -1,5 +1,13 @@
 {
   "description": "Danbooru tags with at least 100 posts: general, character and series (copyright) tags. Artist and meta tags are not included.",
+  "search_kinds": [
+    "appearance",
+    "garment",
+    "pose",
+    "framing",
+    "lighting",
+    "background"
+  ],
   "outside": [
     "^@.+",
     "^score \\d+(?: up)?$",

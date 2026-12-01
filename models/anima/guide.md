@@ -31,7 +31,8 @@ One line, in this order:
 4. each character's identity tag: the name the series uses, lowercase, family name
    first where the series does (`ikari shinji`), with the series in brackets only when
    the name alone is ambiguous (`fern (sousou no frieren)`). Confirm it with
-   `check_tags`, or find it with `search_tags` and kind `character`.
+   `check_tags`, or find it with `search_tags` and kind `character`. For many
+   characters `check_tags` also returns a `character` entry; see "Known characters".
 5. the series name, once, lowercase with spaces
 6. at most one pose or interaction tag: the one the image is about (`holding hands`,
    `hug from behind`, `eating`). It may be something only one character does; the
@@ -121,6 +122,23 @@ This is where prompts go wrong. Three rules:
 When who-does-what matters (who holds the umbrella, who leans on whom), state it
 once from each side, consistently. Never leave the direction to be inferred.
 
+## Known characters
+
+When `check_tags` returns a `character` entry for a character tag, describe them from
+it rather than from memory:
+
+- `series` and `count` go in block 1 (the series tag, and `1girl` / `1boy` / `1other`).
+- `appearance` holds the traits most pictures of the character share. Turn them into
+  the "with ..." part of the character's sentence: `white hair`, `long hair`,
+  `twintails`, `green eyes`, `pointy ears` becomes "an elf with long white hair in
+  twintails, green eyes and pointy ears".
+- `outfit` is what they are usually drawn wearing, most common first. It is a tally,
+  not one outfit: pick the pieces that go together for the "wearing ..." part, and
+  what the user asked for always wins over it.
+
+No `character` entry means there is no data for that character. Use only traits you
+are certain of, and tell the user when you are not sure.
+
 ## Mecha, creatures and objects
 
 A named non-human subject (a mecha, a monster, a vehicle, a familiar) is treated like
@@ -153,6 +171,24 @@ hangar, railing, industrial pipe, ceiling light, backlighting, wide shot, from b
   that single tag: `(princess carry:2)`. Anima needs higher weights than SDXL; 2 is
   a normal value here.
 - At most one weighted tag per prompt. Do not weight appearance or quality tags.
+
+## Posture and contact vocabulary
+
+Common, reliable tags for what a body is doing. Use at most one in block 1, and only
+when it is what the image is about; otherwise the sentences carry it.
+
+- Posture: `standing`, `sitting`, `kneeling`, `squatting`, `lying`, `on back`,
+  `on stomach`, `crossed legs`, `leaning forward`, `leaning back`
+- Movement: `walking`, `running`, `jumping`, `stretching`
+- Arms and hands: `arms up`, `arm up`, `arms behind back`, `crossed arms`,
+  `hand on own hip`, `hands in pockets`, `outstretched arms`, `waving`, `pointing`,
+  `reaching`
+- Activity: `reading`, `eating`, `drinking`, `sleeping`
+- Two people: `holding hands`, `hug`, `hug from behind`, `arm hug`, `locked arms`,
+  `back-to-back`, `face-to-face`, `headpat`, `hand on another's shoulder`,
+  `leaning on person`, `head on another's shoulder`, `lap pillow`, `carrying`,
+  `princess carry`, `piggyback`, `shared umbrella`
+- Gaze: `looking at another`, `eye contact`
 
 ## Camera and light vocabulary
 

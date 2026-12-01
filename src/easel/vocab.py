@@ -3,8 +3,9 @@
 A vocabulary is data in `vocabularies/<name>/`:
 
   tags.json      {"tags": [[tag, category, post_count], ...], "aliases": {alias: tag}}
-  taxonomy.json  {tag: {"kind": "pose" | "garment" | ...}}            (optional)
-  info.json      {"description", "outside": [regex, ...], "outside_reason"}   (optional)
+  taxonomy.json  {tag: {"kind", "slot", "group", "explicit"}}         (optional)
+  characters.json {tag: {"series", "count", "appearance", "outfit", "sample"}}  (optional)
+  info.json      {"description", "search_kinds", "outside", "outside_reason"}  (optional)
 
 A model package names the vocabulary it uses; a prose-only model names none, and the
 tag tools then say they do not apply. Everything here is offline and in memory: about
@@ -51,14 +52,21 @@ class Vocabulary:
     tags: dict[str, tuple[str, int]] = field(default_factory=dict)
     #: alias -> canonical tag
     aliases: dict[str, str] = field(default_factory=dict)
-    #: tag -> kind (pose, garment, framing, lighting, background, ...)
+    #: tag -> kind (appearance, garment, pose, framing, lighting, background, ...)
     kinds: dict[str, str] = field(default_factory=dict)
+    #: The kinds a caller may filter a search by. Kinds left out still classify tags
+    #: but are not offered as filters.
+    search_kinds: list[str] = field(default_factory=list)
+    #: character tag -> what the character looks like, precomputed (see scripts/).
+    characters: dict[str, dict] = field(default_factory=dict)
     outside: list[re.Pattern[str]] = field(default_factory=list)
     outside_reason: str = ""
 
     def filters(self) -> list[str]:
-        """Every value `search(kind=...)` accepts."""
-        return sorted({cat for cat, _ in self.tags.values()} | set(self.kinds.values()))
+        """Every value `search(kind=...)` accepts: the tag categories that occur, plus
+        the vocabulary's public kinds."""
+        kinds = self.search_kinds or sorted(set(self.kinds.values()))
+        return sorted({cat for cat, _ in self.tags.values()} | set(kinds))
 
     def _entry(self, tag: str) -> dict:
         category, count = self.tags[tag]
@@ -80,6 +88,8 @@ class Vocabulary:
             return {"input": raw, "status": "not_found", "suggestions": []}
         if tag in self.tags:
             result = {"input": raw, "status": "ok", **self._entry(tag)}
+            if tag in self.characters:
+                result["character"] = self.characters[tag]
             # `fern` is a plant; the character is `fern (sousou no frieren)`. Point at
             # qualified names so a bare word is not mistaken for the character.
             qualified = sorted((t for t in self.tags if t.startswith(tag + " (")),
@@ -180,11 +190,15 @@ def load(vocab_dir: Path, name: str) -> Vocabulary:
         raise VocabularyError(f"{root / 'tags.json'} has an unexpected shape: {exc!r}") from None
     taxonomy = _read(root / "taxonomy.json", required=False) or {}
     info = _read(root / "info.json", required=False) or {}
+    characters = _read(root / "characters.json", required=False) or {}
     return Vocabulary(
         name=name, description=info.get("description", ""), tags=tags,
         # An alias that is also a real tag must not shadow it.
         aliases={a: t for a, t in aliases.items() if a not in tags},
         kinds={normalize(tag): meta["kind"] for tag, meta in taxonomy.items()
                if isinstance(meta, dict) and meta.get("kind") and normalize(tag) in tags},
+        search_kinds=list(info.get("search_kinds", [])),
+        characters={normalize(tag): data for tag, data in characters.items()
+                    if isinstance(data, dict) and normalize(tag) in tags},
         outside=[re.compile(p) for p in info.get("outside", [])],
         outside_reason=info.get("outside_reason", ""))
