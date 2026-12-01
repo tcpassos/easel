@@ -1,25 +1,48 @@
 # Anima model package.
 #
-# generate.json is the Anima workflow in ComfyUI API format. To use your own, export it
-# from ComfyUI with "Export (API)", replace the file, and point the slots below at the
-# nodes that hold each literal value. Run the `check_environment` tool afterwards.
+# generate.json is a minimal Anima workflow that uses only ComfyUI core nodes, so it
+# runs on a fresh install with the three model files in place (see comfyforge.json).
+# To use your own workflow, export it from ComfyUI with "Export (API)", replace the
+# file, and point the slots below at the nodes that hold each literal value. Run the
+# `check_environment` tool afterwards.
 name: anima
 negative: true
+
+# What a machine needs to run this package. The disk sizes cover the default
+# comfyforge.json (5.6 GB of models) with room for a few more files.
+requirements:
+  min_vram_gb: 8          # measured on 16 GB only; whether 8 GB is enough is unverified
+  container_disk_gb: 20
+  volume_gb: 20
+  comfyforge_config: comfyforge.json
 
 operations:
   generate:
     workflow: generate.json
     slots:
-      positive: "67.value"        # PrimitiveStringMultiline "POSITIVE PROMPT"
-      negative: "65.value"        # PrimitiveStringMultiline "NEGATIVE PROMPT"
-      seed: "166:165.seed"        # Seed (rgthree)
-      width: "227.value"
-      height: "229.value"
+      positive: "4.text"
+      negative: "5.text"
+      seed: "7.seed"
+      width: "6.width"
+      height: "6.height"
     params:
+      # Defaults are for Anima-Turbo. For the base or aesthetic model, also set
+      # steps to 30-50 and cfg to 4-5 (see guide.md, "Model versions").
       model:
-        slot: "8.unet_name"       # UNETLoader
-        default: 'ANIMA\hassakuAnima_v01.safetensors'
+        slot: "1.unet_name"
+        default: anima-turbo-v1.1.safetensors
+      steps:
+        slot: "7.steps"
+        default: 10
+      cfg:
+        slot: "7.cfg"
+        default: 1.0
+      sampler:
+        slot: "7.sampler_name"
+        default: er_sde
     sizes:                        # first entry is the default
-      retrato: [768, 1280]
-      paisagem: [1280, 768]
+      retrato: [896, 1152]
+      paisagem: [1152, 896]
       quadrado: [1024, 1024]
+      alto: [768, 1344]
+      largo: [1344, 768]

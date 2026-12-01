@@ -36,20 +36,26 @@ Block 1 holds only facts about **the whole image**. Never put one character's ha
 eyes, clothes or expression here: a loose tag cannot say whose it is, and the model
 will put it on the wrong person.
 
-### Block 2 — one segment per character
+### Block 2 — one sentence block per character
 
-For each character, a header line and one or two sentences:
+For each character, one or two sentences that name the character **once** and carry
+everything about them, in this order: where they are, who they are, what they look
+like, what they wear, what they are doing.
 
 ```
-<Name> — <that character's appearance and outfit tags>.
-<What this character is doing, in 1-2 sentences.>
+On the <left|right|...>, <Name>, with <hair, eyes, distinguishing features>, wearing <outfit>, <action>.
 ```
 
-Separate segments with a blank line. The header is where a character's tags live:
-hair, eyes, distinguishing features, then what they wear in this scene.
+Separate characters with a blank line. This is where a character's look lives: it
+goes in their own sentence and nowhere else.
 
-An image with no people has no headers: write one or two sentences describing the
-place or object.
+**Name each character exactly once.** Do not write a line of tags for a character and
+then describe them again in prose. Measured on this model: describing each character
+twice (a tag header, then a sentence) produced an image split into two comic panels
+5 times out of 5 at the wide size, and swapped who was doing what at the tall size.
+Naming each once gave a single correct image 3 times out of 3.
+
+An image with no people: write one or two sentences describing the place or object.
 
 ### Block 3 — environment
 
@@ -79,19 +85,19 @@ size, at most one angle.
   away. Not "happy", "intimate", "melancholic".
 - **Facing the camera is `looking at viewer`.** Never write "at the camera": it
   draws a camera.
-- **Do not repeat the header.** Mention a trait in the sentence only when the action
-  involves it ("her long hair lifts in the wind").
+- **State each trait once.** Appearance goes in the "with ..." and "wearing ..." parts
+  of the character's sentence. Do not restate it later in the prompt.
 - **No semicolons.** Use commas and full stops.
 
 ## More than one character
 
 This is where prompts go wrong. Three rules:
 
-1. **Every attribute stays in its owner's segment.** Hair, eyes, clothes, expression
-   and action belong under that character's header and nowhere else.
+1. **Every attribute stays in its owner's sentence.** Hair, eyes, clothes, expression
+   and action belong in that character's own sentence block and nowhere else.
 2. **Fix each character in space.** Start each one's sentence with where they are:
-   on the left, on the right, in the foreground, behind. Name another character
-   only at a point of contact.
+   on the left, on the right, in the foreground, behind. Refer to another character
+   only at a point of contact, and by name alone, without describing them again.
 3. **Give the group room.** With three or more, use `wide shot`, often with
    `from above`, and keep each segment to one sentence so the figures stay separate.
 
@@ -132,9 +138,24 @@ Add to it only to fix something you saw in a rendered image.
 
 ## Choosing a size
 
-- One standing or seated figure, portraits: the tall size.
-- Two or more figures side by side, landscapes, wide interiors: the wide size.
-- Close-ups and symmetric compositions: the square size.
+- One figure, portraits: `retrato`. A full-body standing figure: `alto`.
+- Two or more figures side by side, wide interiors: `paisagem`. Landscapes and
+  panoramas: `largo`.
+- Close-ups and symmetric compositions: `quadrado`.
+
+## Model versions
+
+The `model`, `steps` and `cfg` params go together. Change them only when the user
+asks for a different version, and change all three:
+
+| `model` | `steps` | `cfg` | Notes |
+|---|---|---|---|
+| `anima-turbo-v1.1.safetensors` (default) | 8-12 | 1 | Fast and stable. At cfg 1 the negative prompt has no effect |
+| `anima-aesthetic-v1.1.safetensors` | 30-50 | 4-5 | Higher default quality. Leave `score_*` tags out of both prompts |
+| `anima-base-v1.0.safetensors` | 30-50 | 4-5 | Plain default style, most flexible, follows style tags best |
+
+A version only works if its file is installed; `check_environment` does not verify
+model files, so a missing one shows up as a render error naming the file.
 
 ## Examples
 
@@ -145,8 +166,7 @@ Request: Frieren reading in a library in the late afternoon.
 ```
 masterpiece, best quality, score_7, safe, 1girl, frieren, sousou no frieren, sitting
 
-Frieren — long hair, white hair, twintails, green eyes, pointy ears, elf, earrings, white capelet, striped shirt, white skirt, black pantyhose.
-Sitting sideways in a wooden chair with her legs tucked up, she holds an open book in both hands and reads with half-closed eyes, a faint smile.
+Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt, a white skirt and black pantyhose, sits sideways in a wooden chair with her legs tucked up, holding an open book in both hands and reading with half-closed eyes and a faint smile.
 
 library, bookshelf, wooden floor, window, sunbeam, dust motes, late afternoon, cowboy shot, from side
 ```
@@ -158,24 +178,24 @@ Request: Frieren and Fern sharing an umbrella in the rain.
 ```
 masterpiece, best quality, score_7, safe, 2girls, frieren, fern (sousou no frieren), sousou no frieren, shared umbrella
 
-Fern — long hair, purple hair, purple eyes, blunt bangs, black robe, white dress.
-On the left, half a step ahead, Fern holds the umbrella handle in her right hand above them both and looks sideways at Frieren with a small frown.
+On the left, Fern, with long purple hair, blunt bangs and purple eyes, wearing a black robe over a white dress, holds the umbrella in her right hand above them both and looks sideways with a small frown.
 
-Frieren — long hair, white hair, twintails, green eyes, pointy ears, elf, white capelet, striped shirt, white skirt.
-On the right, her shoulder against Fern's, Frieren walks with her eyes down on an open grimoire held in both hands, the hem of her capelet wet.
+On the right, Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt and a white skirt, walks with her shoulder against Fern's, eyes down on an open grimoire held in both hands.
 
 village street, stone pavement, lanterns, rain, puddles, dusk, cowboy shot, from side
 ```
 
-Note what the second example does: `shared umbrella` is the one scene-wide tag in
-block 1; each girl's hair and clothes sit under her own name; each sentence opens
-with left or right; and who holds the umbrella is stated outright.
+This prompt was rendered and gave the scene as written. Note what it does:
+`shared umbrella` is the one scene-wide tag in block 1; each girl is named once, with
+her look and her action in the same sentence; each sentence opens with left or right;
+and who holds the umbrella is stated outright.
 
 ## When an image comes back wrong
 
 | What you see | What to change |
 |---|---|
-| A trait landed on the wrong character | It was in block 1 or in the wrong segment. Move it under its owner's header |
+| The image is split into two panels, like a comic | A character is described twice. Name and describe each one exactly once |
+| A trait or action landed on the wrong character | It was in block 1, or the character is described in two places. Put it in its owner's sentence only |
 | Two figures merged, or one is missing | Shot is too tight. Use `wide shot`, shorten each segment, state left and right |
 | The action is not happening | Name it in the sentence, then add or weight the one pose tag |
 | A camera or other object appeared | Remove the literal word (camera, frame, lens) from the sentences |

@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from easel import connection
 from easel.modelpkg import PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
 from easel.render import slots
@@ -341,3 +342,74 @@ async def test_refused_credentials_are_explained_without_leaking(pkg, tmp_path, 
     with pytest.raises(ComfyUnauthorized, match=fragment) as err:
         await gen_mod.start(client, pkg, tmp_path / "g", prompt="p")
     assert "wrong" not in str(err.value)
+
+
+# --------------------------------------------------------------------------- #
+# connection: which ComfyUI, switchable at runtime
+# --------------------------------------------------------------------------- #
+
+def test_connection_round_trip_and_reset(tmp_path):
+    assert connection.read(tmp_path) is None
+    connection.write(tmp_path, "https://pod-8188.proxy.runpod.net/")
+    assert connection.read(tmp_path) == "https://pod-8188.proxy.runpod.net"
+    connection.write(tmp_path, None)
+    assert connection.read(tmp_path) is None
+
+
+@pytest.mark.parametrize("url, fragment", [
+    ("ftp://host", "not an http"),
+    ("pod-8188.proxy.runpod.net", "not an http"),
+    ("https://user:secret@host", "no credentials in the URL"),
+    ("https://host/?token=abc", "base address"),
+    ("", "not an http"),
+])
+def test_connection_rejects_bad_addresses(url, fragment):
+    with pytest.raises(connection.ConnectionError_, match=fragment):
+        connection.normalize(url)
+
+
+def test_unreadable_connection_file_means_no_override(tmp_path):
+    (tmp_path / connection.FILE_NAME).write_text("{not json", encoding="utf-8")
+    assert connection.read(tmp_path) is None
+    (tmp_path / connection.FILE_NAME).write_text('{"url": "javascript:alert(1)"}', encoding="utf-8")
+    assert connection.read(tmp_path) is None
+
+
+@pytest.mark.parametrize("url, allowed", [
+    ("https://pod-8188.proxy.runpod.net", True),
+    ("http://127.0.0.1:8188", True),
+    ("http://localhost:8188", True),
+    ("http://203.0.113.7:8188", False),   # plain HTTP to another host would expose it
+])
+def test_credential_only_travels_where_it_stays_private(url, allowed):
+    assert connection.may_carry_auth(url) is allowed
+
+
+# --------------------------------------------------------------------------- #
+# package requirements
+# --------------------------------------------------------------------------- #
+
+_REQUIREMENTS = """
+requirements:
+  min_vram_gb: 8
+  container_disk_gb: 20
+  volume_gb: 30
+  comfyforge_config: deploy.json
+"""
+
+
+def test_package_requirements_load(tmp_path):
+    root = _write_package(tmp_path / "demo", _MANIFEST + _REQUIREMENTS, _demo_graph())
+    (root / "deploy.json").write_text('{"nodes": [], "models": []}', encoding="utf-8")
+    pkg = load_package(root)
+    assert (pkg.requirements.min_vram_gb, pkg.requirements.volume_gb) == (8, 30)
+
+
+def test_package_with_missing_comfyforge_config_fails_at_load(tmp_path):
+    root = _write_package(tmp_path / "demo", _MANIFEST + _REQUIREMENTS, _demo_graph())
+    with pytest.raises(PackageError, match="comfyforge config for demo not found"):
+        load_package(root)
+
+
+def test_requirements_are_optional(pkg):
+    assert pkg.requirements is None

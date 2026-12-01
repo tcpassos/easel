@@ -174,6 +174,24 @@ class ComfyClient:
                              f"for {image.get('filename')}")
         return response.content
 
+    async def system_stats(self) -> dict:
+        """ComfyUI's version and devices (from /system_stats). A cheap "is it up" probe.
+
+        A proxy in front of a machine that is still booting answers 404 or 5xx here, so
+        any non-200 is reported as unreachable rather than as a ComfyUI error."""
+        response = await self._request("GET", "/system_stats", timeout=15.0)
+        if response.status_code != 200:
+            raise ComfyUnreachable(
+                f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
+                "/system_stats; it is not up yet, or the address is wrong")
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise ComfyUnreachable(f"{self.base_url} answered, but not as a ComfyUI")
+        return data
+
     async def node_types(self) -> set[str]:
         """Every node class ComfyUI has registered (from /object_info)."""
         response = await self._request("GET", "/object_info", timeout=60.0)

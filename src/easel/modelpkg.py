@@ -66,12 +66,25 @@ class Operation(BaseModel):
         return self
 
 
+class Requirements(BaseModel):
+    """What a machine needs to run this model. Read by whoever provisions one (the
+    setup-environment skill), so it never has to guess sizes for a model."""
+    model_config = ConfigDict(extra="forbid")
+    min_vram_gb: int = Field(gt=0)
+    container_disk_gb: int = Field(gt=0)
+    volume_gb: int = Field(gt=0)
+    #: A comfyforge config, next to model.yaml, listing the custom nodes and model
+    #: files this package's workflows need.
+    comfyforge_config: str | None = None
+
+
 class ModelPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     #: Whether the model takes a negative prompt (requires a `negative` slot).
     negative: bool = False
     operations: dict[str, Operation]
+    requirements: Requirements | None = None
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
@@ -141,6 +154,9 @@ def load_package(root: Path) -> ModelPackage:
     pkg.guide = guide_path.read_text(encoding="utf-8").strip() if guide_path.is_file() else ""
     if not pkg.guide:
         raise PackageError(f"{pkg.name}: {GUIDE_FILE} is missing or empty in {root}")
+    if pkg.requirements and pkg.requirements.comfyforge_config:
+        _read_json(root / pkg.requirements.comfyforge_config,
+                   f"comfyforge config for {pkg.name}")
     for op_name, op in pkg.operations.items():
         graph = _read_json(root / op.workflow, f"workflow for {pkg.name}.{op_name}")
         _validate_operation(pkg, op_name, op, graph)

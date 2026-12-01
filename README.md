@@ -7,15 +7,16 @@ prompt and judges the result. easel gives it the three things it cannot do alone
 the prompt rules of the image model, a render through your workflow, and the image
 back to look at.
 
-Status: early. The server, the Anima model package and the skill are written and
-tested against a simulated ComfyUI. A render against a real ComfyUI has not been
-verified yet.
+Status: early. Renders against a real ComfyUI (a Runpod pod) work, and the Anima guide
+was corrected from those renders. Only a handful of prompts have been tried, and the
+skill has not yet been exercised end to end by an agent.
 
 ## How it fits together
 
 | Part | Where | What it holds |
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
+| Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
 | Server | `src/easel/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
 
@@ -29,7 +30,8 @@ changes.
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
 | `render` | Render one image; returns the file path, the seed and a preview |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
-| `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed |
+| `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
+| `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
 
 ## Setup
 
@@ -58,7 +60,7 @@ All through environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EASEL_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers |
+| `EASEL_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers by default. The `connect` tool overrides it at runtime |
 | `EASEL_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
 | `EASEL_MODEL` | `anima` | Which folder under `models/` is active |
 | `EASEL_MODELS_DIR` | `<repo>/models` | Where model packages live |
@@ -71,6 +73,7 @@ A ComfyUI reachable from the internet (a cloud pod behind a proxy URL) lets anyo
 with the address queue workflows and run custom-node code on that machine. Put it
 behind a proxy that checks a credential, and give easel the same credential in
 `EASEL_COMFYUI_AUTH`. Keep it in your environment, not in chat or in a committed file.
+easel sends the credential only over HTTPS, or over plain HTTP to this machine.
 
 easel waits for renders by polling with short requests, so proxies that cut long
 connections (such as a 100-second limit) do not interrupt it.
@@ -82,6 +85,7 @@ models/anima/
   model.yaml      slots, params, sizes, whether the model takes a negative prompt
   guide.md        how to write a prompt for this model
   generate.json   your workflow, exported from ComfyUI with "Export (API)"
+  comfyforge.json the model files (and custom nodes) a machine must install to run it
 ```
 
 A slot says where a value enters the workflow, in one of three forms:

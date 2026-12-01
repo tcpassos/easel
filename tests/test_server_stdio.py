@@ -61,6 +61,9 @@ class _Comfy(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(self.png)))
             self.end_headers()
             self.wfile.write(self.png)
+        elif path == "/system_stats":
+            self._json({"system": {"comfyui_version": "9.9.9"},
+                        "devices": [{"name": "cuda:0 Test GPU", "vram_total": 16 * 2**30}]})
         elif path == "/object_info":
             self._json({"UNETLoader": {}})
         else:
@@ -78,7 +81,9 @@ def comfy():
 
 @pytest.mark.asyncio
 async def test_render_round_trip_over_stdio(comfy, tmp_path):
-    env = dict(os.environ, EASEL_COMFYUI_URL=comfy, EASEL_COMFYUI_AUTH="Bearer t0ken",
+    # The configured default points at nothing: the server only works once `connect`
+    # has switched it to the fake ComfyUI, with no restart in between.
+    env = dict(os.environ, EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_COMFYUI_AUTH="Bearer t0ken",
                EASEL_DATA_DIR=str(tmp_path / "data"), EASEL_MODEL="anima")
     # Start the server from a directory that is NOT the project root, as MCP clients do.
     params = StdioServerParameters(command=sys.executable, args=["-m", "easel.server"],
@@ -87,7 +92,21 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
         await session.initialize()
 
         tools = {tool.name for tool in (await session.list_tools()).tools}
-        assert tools == {"get_guide", "render", "get_generation", "check_environment"}
+        assert tools == {"get_guide", "render", "get_generation", "check_environment",
+                         "connect"}
+
+        before = json.loads((await session.call_tool("check_environment", {})).content[0].text)
+        assert before["comfyui_url_source"] == "default" and before["comfyui"].startswith("error")
+        assert before["requirements"]["min_vram_gb"] > 0
+        assert os.path.isfile(before["requirements"]["comfyforge_config"])
+
+        bad = json.loads((await session.call_tool(
+            "connect", {"url": "https://user:pw@example.test"})).content[0].text)
+        assert bad["status"] == "error" and "credentials" in bad["error"]
+
+        linked = json.loads((await session.call_tool("connect", {"url": comfy + "/"})).content[0].text)
+        assert linked["reachable"] is True and linked["comfyui_url"] == comfy
+        assert linked["comfyui_version"] == "9.9.9" and linked["vram_total_gb"] == 16.0
 
         guide = (await session.call_tool("get_guide", {})).content[0].text
         assert "# Model: anima" in guide and "## Sizes for `render`" in guide
@@ -97,7 +116,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
             "size": "paisagem", "scene": "Summary: a test"})
         summary = json.loads(result.content[0].text)
         assert summary["status"] == "done" and summary["seed"] == 99
-        assert (summary["width"], summary["height"]) == (1280, 768)
+        assert (summary["width"], summary["height"]) == (1152, 896)
         assert os.path.isfile(summary["image_path"])
         # The preview is an image block, downscaled well below the 1536x2560 original.
         preview = result.content[1]
@@ -110,9 +129,13 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
 
         report = json.loads((await session.call_tool("check_environment", {})).content[0].text)
         assert report["comfyui"] == "ok" and report["comfyui_auth"] == "set"
+        assert report["comfyui_url_source"] == "connect" and report["ready"] is False
         assert "t0ken" not in json.dumps(report)
 
+        reset = json.loads((await session.call_tool("connect", {})).content[0].text)
+        assert reset["comfyui_url_source"] == "default" and reset["reachable"] is False
+
     graph = _Comfy.submitted[0]
-    assert graph["67"]["inputs"]["value"] == "masterpiece, 1girl"
-    assert graph["166:165"]["inputs"]["seed"] == 99
+    assert graph["4"]["inputs"]["text"] == "masterpiece, 1girl"
+    assert graph["7"]["inputs"]["seed"] == 99
     assert _Comfy.auth_seen == {"Bearer t0ken"}
