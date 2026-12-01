@@ -27,9 +27,18 @@ class SlotError(ValueError):
     """A slot spec that cannot be resolved against a workflow graph."""
 
 
-def _is_link(value: Any) -> bool:
+def is_link(value: Any) -> bool:
     """ComfyUI API format encodes a connection as [source_node_id, output_index]."""
     return isinstance(value, list) and len(value) == 2 and isinstance(value[1], int)
+
+
+def find_nodes(graph: dict, class_type: str, title: str | None = None) -> list[str]:
+    """Node ids of `class_type`, optionally narrowed to a `_meta.title`."""
+    return [
+        nid for nid, node in graph.items()
+        if isinstance(node, dict) and node.get("class_type") == class_type
+        and (title is None or (node.get("_meta") or {}).get("title") == title)
+    ]
 
 
 def _resolve_one(graph: dict, name: str, spec: Any) -> Target:
@@ -44,11 +53,7 @@ def _resolve_one(graph: dict, name: str, spec: Any) -> Target:
         class_type, input_name, title = spec.get("class_type"), spec.get("input"), spec.get("title")
         if not class_type or not input_name:
             raise SlotError(f"slot '{name}': an anchor needs 'class_type' and 'input'")
-        matches = [
-            nid for nid, n in graph.items()
-            if isinstance(n, dict) and n.get("class_type") == class_type
-            and (title is None or (n.get("_meta") or {}).get("title") == title)
-        ]
+        matches = find_nodes(graph, class_type, title)
         label = f"class_type '{class_type}'" + (f" titled '{title}'" if title else "")
         if not matches:
             raise SlotError(f"slot '{name}': no node with {label} in the workflow")
@@ -64,7 +69,7 @@ def _resolve_one(graph: dict, name: str, spec: Any) -> Target:
     if input_name not in inputs:
         raise SlotError(f"slot '{name}': node '{node_id}' ({node.get('class_type')}) "
                         f"has no input '{input_name}'")
-    if _is_link(inputs[input_name]):
+    if is_link(inputs[input_name]):
         raise SlotError(f"slot '{name}': '{node_id}.{input_name}' is wired from another node; "
                         "point the slot at the node that holds the literal value")
     return node_id, input_name

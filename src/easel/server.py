@@ -19,6 +19,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from easel import connection, vocab
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
+from easel.render import library
 from easel.render.client import ComfyClient, ComfyError, ComfyUnauthorized
 from easel.render.generate import Generation, RenderInputError
 from easel.settings import PluginSettings, load_settings
@@ -30,10 +31,12 @@ Generates images with the user's own ComfyUI. Call `get_guide` first, once per
 conversation: it returns how to write a prompt for the active image model and which
 sizes and params `render` accepts. For a model that uses tags, `check_tags` verifies
 the character, series, pose and clothing tags you plan to use and `search_tags` finds
-the tag for an idea. Then `render`. If a render comes back "running",
-call `get_generation`. If a render fails for a reason you cannot fix by changing the
-inputs, call `check_environment`. To use a different ComfyUI (for example a cloud pod
-that was just started), call `connect` with its address."""
+the tag for an idea. Then `render`. `list_library` names the model files and LoRAs ComfyUI actually has;
+pass one of those names in `params`, and do not invent a filename. `list_generations`
+lists earlier renders; `get_generation` opens one by id. If a render comes back
+"running", call `get_generation`. If a render fails for a reason you cannot fix by
+changing the inputs, call `check_environment`. To use a different ComfyUI (for example
+a cloud pod that was just started), call `connect` with its address."""
 
 mcp = MCPServer("easel", instructions=INSTRUCTIONS)
 
@@ -151,6 +154,7 @@ def get_guide() -> str:
     lines += ["", "## Params for `render` (override only when the user asks)"]
     lines += [f"- `{name}`: default `{spec.default}`"
               for name, spec in op.params.items()] or ["- none"]
+    lines += _library_lines(pkg)
     if pkg.vocabulary:
         lines += ["", f"## Tags (`{pkg.vocabulary}` vocabulary)",
                   "- `check_tags`: verify character, series, pose and clothing tags first.",
@@ -218,7 +222,9 @@ MAX_ENVIRONMENT_WAIT = 90
 async def check_environment(wait_seconds: int = 0) -> str:
     """Check that the plugin can render: the model package loads, ComfyUI answers, and
     every node type the workflows use is installed. `ready` is true only when all three
-    hold. Also reports what a machine needs to run the model (`requirements`).
+    hold. Also reports what a machine needs to run the model (`requirements`) and
+    whether each default weight file from the package library is installed (`weights`).
+    A missing weight does not by itself make `ready` false.
 
     Args:
         wait_seconds: Keep checking for up to this many seconds (at most 90) until
@@ -265,11 +271,129 @@ async def check_environment(wait_seconds: int = 0) -> str:
     missing: dict[str, list[str]] = {}
     for op_name, graph in pkg.graphs.items():
         used = {n.get("class_type") for n in graph.values() if isinstance(n, dict)}
+        if op_name == gen_mod.OPERATION:
+            used.update(entry.insert.class_type for entry in pkg.library.values()
+                        if entry.insert is not None)
         absent = sorted(t for t in used if t and t not in installed)
         if absent:
             missing[op_name] = absent
     report["missing_node_types"] = missing or "none"
     report["ready"] = not missing
+    weights, weights_error = await _weight_report(pkg)
+    if weights:
+        report["weights"] = weights
+    if weights_error:
+        report["weights_error"] = weights_error
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str | None]:
+    """Whether each catalogued default file is installed. Never decides `ready`."""
+    client = _client()
+    if not hasattr(client, "model_files"):
+        return [], None
+    op = pkg.operation(gen_mod.OPERATION)
+    found: list[dict[str, Any]] = []
+    for kind, entry in pkg.library.items():
+        if entry.insert is not None:
+            continue
+        spec = op.params.get(entry.param)
+        if spec is None or not isinstance(spec.default, str):
+            continue
+        try:
+            files = await client.model_files(entry.folder)
+        except ComfyError as exc:
+            return found, str(exc)
+        found.append({"kind": kind, "param": entry.param, "file": spec.default,
+                      "installed": library.file_installed(files, spec.default)})
+    return found, None
+
+
+def _library_lines(pkg: ModelPackage) -> list[str]:
+    if not pkg.library:
+        return []
+    lines = ["", "## Library",
+             "Call `list_library` for the files ComfyUI has. Pass a returned name as the",
+             "param named here. Do not invent a filename."]
+    for kind, entry in pkg.library.items():
+        if entry.insert is None:
+            lines.append(f"- `{kind}`: files for param `{entry.param}`.")
+        else:
+            lines.append(
+                f"- `{kind}`: param `{entry.param}`, a list of "
+                '{"name", "strength"}. Omit it to use none. '
+                f"Strength defaults to {entry.strength_default:g}.")
+    return lines
+
+
+#: How many names one `list_library` call returns, and how many generations one
+#: `list_generations` call returns. The totals say when the page is shorter than the set.
+LIBRARY_LIMIT = 200
+GENERATION_LIMIT = 50
+
+
+def _clamp(value: int, maximum: int) -> int:
+    return min(maximum, max(1, int(value)))
+
+
+@mcp.tool()
+async def list_library(kind: str, query: str | None = None, limit: int = 50) -> str:
+    """List files ComfyUI can load for one kind declared by the active model package.
+
+    Call this before setting a model or a LoRA to anything other than the default in
+    `get_guide`. Use a returned name as-is. `query` keeps every file whose path
+    contains all of its words.
+
+    Args:
+        kind: A library kind from get_guide, such as the one that fills `model`.
+        query: Words to narrow the list. Omit it for the whole folder.
+        limit: How many names to return, up to 200.
+    """
+    try:
+        pkg = package()
+    except PackageError as exc:
+        return _fail(exc)[0]
+    entry = pkg.library.get(kind)
+    if entry is None:
+        kinds = ", ".join(sorted(pkg.library)) or "none"
+        return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
+    try:
+        files = await _client().model_files(entry.folder)
+    except ComfyError as exc:
+        return _fail(exc)[0]
+    page, total = library.narrow(files, query, _clamp(limit, LIBRARY_LIMIT))
+    report: dict[str, Any] = {
+        "kind": kind,
+        "folder": entry.folder,
+        "param": entry.param,
+        "count": total,
+        "truncated": total > len(page),
+        "files": page,
+    }
+    if entry.insert is not None:
+        report["shape"] = {"name": "string", "strength": entry.strength_default}
+    if not page:
+        report["next"] = "No file matches. Try fewer words, or omit query to list the folder."
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
+def list_generations(query: str | None = None, limit: int = 20) -> str:
+    """List earlier renders, newest first, without the prompt or a preview.
+
+    Use this to find an image when you do not have its id, then call `get_generation`
+    to reopen it. `query` matches the id, the scene, the prompt, the model and the
+    param values. The prompt itself is not in the result.
+
+    Args:
+        query: Words to narrow the list. Omit it for the most recent renders.
+        limit: How many generations to return, up to 50.
+    """
+    page, total = gen_mod.list_generations(
+        settings().generations_dir, query=query, limit=_clamp(limit, GENERATION_LIMIT))
+    report: dict[str, Any] = {"count": total, "truncated": total > len(page), "generations": page}
+    if not page:
+        report["next"] = "No generation matches."
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 

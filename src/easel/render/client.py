@@ -192,6 +192,21 @@ class ComfyClient:
             raise ComfyUnreachable(f"{self.base_url} answered, but not as a ComfyUI")
         return data
 
+    async def model_files(self, folder: str) -> list[str]:
+        """File names ComfyUI will load from one model folder (`GET /models/<folder>`)."""
+        response = await self._request("GET", f"/models/{folder}", timeout=30.0)
+        if response.status_code != 200:
+            raise ComfyError(
+                f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
+                f"/models/{folder}")
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, list):
+            raise ComfyError(f"/models/{folder} did not return a list of files")
+        return [str(name) for name in data]
+
     async def node_types(self) -> set[str]:
         """Every node class ComfyUI has registered (from /object_info)."""
         response = await self._request("GET", "/object_info", timeout=60.0)

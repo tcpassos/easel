@@ -43,8 +43,11 @@ def env(monkeypatch, tmp_path):
 
 
 def _installed():
-    graph = server.package().graphs["generate"]
-    return {node["class_type"] for node in graph.values()}
+    pkg = server.package()
+    graph = pkg.graphs["generate"]
+    types = {node["class_type"] for node in graph.values()}
+    types.update(entry.insert.class_type for entry in pkg.library.values() if entry.insert)
+    return types
 
 
 @pytest.mark.asyncio
@@ -72,6 +75,22 @@ async def test_a_refused_credential_is_not_waited_on(env):
     report = json.loads(await server.check_environment(wait_seconds=60))
     assert report["ready"] is False and "refused" in report["comfyui"]
     assert client.calls == 1 and naps == []
+
+
+@pytest.mark.asyncio
+async def test_a_missing_default_weight_does_not_clear_ready(env):
+    use, _ = env
+    client = use([_installed() | {"LoraLoaderModelOnly"}])
+
+    async def model_files(folder):
+        assert folder == "diffusion_models"
+        return [r"ANIMA\other.safetensors"]
+
+    client.model_files = model_files
+    report = json.loads(await server.check_environment())
+    assert report["ready"] is True
+    assert report["weights"][0]["file"] == "anima-turbo-v1.1.safetensors"
+    assert report["weights"][0]["installed"] is False
 
 
 @pytest.mark.asyncio

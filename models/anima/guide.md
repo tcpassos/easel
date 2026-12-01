@@ -5,7 +5,7 @@ captions, and mixes of both. It rewards a prompt that uses **tags for what thing
 are** and **plain sentences for what is happening**. This guide is the format that
 works; follow it exactly unless the user asks for something else.
 
-This guide covers `safe` and `sensitive` images. It does not cover explicit content.
+The same format covers every rating, including explicit scenes between adult characters.
 
 ## The shape of a prompt
 
@@ -24,7 +24,7 @@ Three blocks, separated by a blank line.
 One line, in this order:
 
 1. `masterpiece, best quality, score_7`
-2. the rating: `safe` (default) or `sensitive` (mildly suggestive, swimwear, etc.)
+2. the rating: `safe` (default), `sensitive` (swimwear, mild suggestion), `nsfw`, or `explicit`
 3. subject count: boys first, then girls, then others — `1girl`, `2girls`,
    `1boy, 1girl`, `1other`. Count people only (see "Mecha, creatures and objects").
    For an image with no people: `no humans`.
@@ -204,6 +204,29 @@ These are the forms the model knows. Film terms such as "rim lighting",
   `sidelighting`, `sunset`, `dusk`, `night`, `moonlight`, `glowing`, `lens flare`,
   `silhouette`, `window shadow`
 
+## Explicit scenes
+
+Use `nsfw` or `explicit` in block 1 when that is the picture. Find the act with `search_tags` and kind `act`, and the state of the body with kind `exposure`.
+
+- The one scene-wide act is the pose tag in block 1 (`cunnilingus`, `fingering`). It names what the image is about.
+- Exposure and what someone wears belong in that character's sentence, not in block 1. A loose `nude` or `topless` in block 1 lands on the wrong person.
+- A character entry from `check_tags` describes usual appearance and ordinary clothes. It does not list sexual clothing or acts. Take those from the request and from `search_tags`.
+- When the scene leaves a region bare, leave out every garment that covers it. A bare chest drops the shirt, the dress and any other top. Bare hips drop the skirt, the trousers and the underwear. A garment that covers the whole body drops for either. Hair ornaments, earrings and anything else that covers nothing stay.
+
+A popular name is often not the tag. Match the phrase below, put its tag in block 1 as the one pose tag, and copy the geometry into the sentences. Say which character is which. A bare "amazon" or "lotus" is not enough: those words also mean the forest and the flower.
+
+- flying squirrel: `reverse suspended congress`. The receiver is carried in the air facing away, back against the carrier's chest, legs held up and spread under the knees. The carrier stands behind.
+- ekiben, or standing carry: `suspended congress`. The receiver is carried in the air face to face, held under the thighs, legs wrapped around the carrier's waist. The carrier stands.
+- full nelson: `full nelson`. The carrier stands behind, arms hooked under the receiver's knees, hands locked behind the receiver's neck, legs spread high.
+- amazon position: `amazon position`. The receiver lies on their back with legs pushed up. The partner squats over them, driving downward.
+- piledriver: `piledriver (sex)`. The receiver rests upside-down on their shoulders, hips up, legs folded over their head. The partner squats above. The sentence also says `folded`.
+- manguri: `folded`. The receiver lies on their back folded in half, hips rolled up, legs pushed over their own head. The sentence also says `legs over head`.
+- wheelbarrow: `wheelbarrow`. The receiver's hands are on the floor, body horizontal, hips lifted and held by the standing partner behind.
+- daisuki hold: `leg lock`. The receiver's legs lock crossed behind the partner's back, face to face, usually while lying or standing.
+- lotus position: `upright straddle`. Both sit upright face to face. The receiver straddles the partner's lap, legs wrapped around them.
+- reverse lotus: `reverse upright straddle`. The receiver sits on the partner's lap facing away, back against their chest. The partner sits upright.
+- mating press: `mating press`. The receiver lies on their back with legs pushed up and folded back. The partner on top presses their full weight down, hips driving downward.
+
 ## Negative prompt
 
 Use this as is:
@@ -212,7 +235,7 @@ Use this as is:
 worst quality, low quality, score_1, score_2, score_3, bad anatomy, bad hands, extra digits, extra arms, deformed, blurry, jpeg artifacts, english text, watermark, signature, logo, artist name
 ```
 
-Add to it only to fix something you saw in a rendered image.
+For an `explicit` rating, append `censored, mosaic censoring`. On Anima-Turbo at cfg 1 the negative prompt has no effect, so that addition only matters on the base or aesthetic model. Add anything else only to fix something you saw in a rendered image.
 
 ## Choosing a size
 
@@ -232,8 +255,11 @@ asks for a different version, and change all three:
 | `anima-aesthetic-v1.1.safetensors` | 30-50 | 4-5 | Higher default quality. Leave `score_*` tags out of both prompts |
 | `anima-base-v1.0.safetensors` | 30-50 | 4-5 | Plain default style, most flexible, follows style tags best |
 
-A version only works if its file is installed; `check_environment` does not verify
-model files, so a missing one shows up as a render error naming the file.
+`check_environment` reports whether the default file is installed. Any other file
+has to be a name `list_library` returned for that param: pass it as `model` and
+change `steps` and `cfg` with it. A LoRA list, when the Library section names one,
+uses the same rule. Omit the list to use none. A name that was not listed shows
+up as a render error naming the file.
 
 ## Examples
 

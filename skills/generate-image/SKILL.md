@@ -79,6 +79,11 @@ Call `render` with the prompt, the negative prompt if the model takes one, a siz
 suits the composition, and the scene sheet in `scene`. Leave `seed` out for a first
 attempt.
 
+When the user names a checkpoint, a LoRA, or asks which files are installed, call
+`list_library` and pass a name it returned in `params`. Do not invent a filename and
+do not change the model package. When they mean an earlier image and you do not have
+its id, call `list_generations`, then `get_generation` with that id.
+
 - Status `running`: call `get_generation` with the id until it is done.
 - Status `error` or `failed`: read the message. If changing your inputs can fix it,
   fix and retry once. If it is about ComfyUI, missing nodes or models, call

@@ -47,3 +47,22 @@ operations:
       quadrado: [1024, 1024]
       alto: [768, 1344]
       largo: [1344, 768]
+
+# Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
+# {name, strength} spliced onto the sampler only when a render passes one. The
+# whole folder is listed; nothing here names a file.
+library:
+  model:
+    folder: diffusion_models
+    param: model
+  lora:
+    folder: loras
+    param: loras
+    insert:
+      class_type: LoraLoaderModelOnly
+      name_input: lora_name
+      strength_input: strength_model
+      model_input: model
+      into:
+        class_type: KSampler
+        input: model

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "easel": {
+      "command": "uv",
+      "args": ["run", "--project", "${workspaceFolder}", "python", "-m", "easel.server"],
+      "env": {
+        "EASEL_DATA_DIR": "${workspaceFolder}${/}data"
+      }
+    }
+  }
+}

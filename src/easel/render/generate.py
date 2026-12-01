@@ -14,10 +14,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from easel.modelpkg import ModelPackage, PackageError
-from easel.render import slots
+from easel.render import library, slots
 from easel.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -82,15 +82,23 @@ def build_graph(pkg: ModelPackage, *, prompt: str, negative_prompt: str | None =
         raise RenderInputError(f"unknown size '{size_name}'. Allowed: {', '.join(op.sizes)}")
     width, height = op.sizes[size_name]
 
+    stacks = {entry.param: entry for entry in pkg.library.values() if entry.insert is not None}
     given = params or {}
-    unknown = sorted(set(given) - set(op.params))
+    unknown = sorted(set(given) - set(op.params) - set(stacks))
     if unknown:
-        allowed = ", ".join(sorted(op.params)) or "none"
+        allowed = ", ".join(sorted(set(op.params) | set(stacks))) or "none"
         raise RenderInputError(f"unknown param(s): {', '.join(unknown)}. Allowed: {allowed}")
     resolved_params: dict[str, Any] = {}
     for name, spec in op.params.items():
         try:
             resolved_params[name] = spec.coerce(given[name]) if name in given else spec.default
+        except ValueError as exc:
+            raise RenderInputError(f"param '{name}': {exc}") from None
+    resolved_stacks: dict[str, list[dict[str, Any]]] = {}
+    for name, entry in stacks.items():
+        try:
+            resolved_stacks[name] = library.parse_stack(
+                given.get(name), strength_default=entry.strength_default)
         except ValueError as exc:
             raise RenderInputError(f"param '{name}': {exc}") from None
 
@@ -103,9 +111,12 @@ def build_graph(pkg: ModelPackage, *, prompt: str, negative_prompt: str | None =
             slots.apply(graph, slots.resolve(graph, name, op.slots[name]), value)
         for name, value in resolved_params.items():
             slots.apply(graph, slots.resolve(graph, f"params.{name}", op.params[name].slot), value)
+        for name, items in resolved_stacks.items():
+            library.apply_stack(graph, stacks[name].insert, items)
     except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
         raise PackageError(str(exc)) from None
-    return graph, {"size": size_name, "width": width, "height": height, "params": resolved_params}
+    return graph, {"size": size_name, "width": width, "height": height,
+                   "params": {**resolved_params, **resolved_stacks}}
 
 
 def _sidecar(generations_dir: Path, generation_id: str) -> Path:
@@ -115,6 +126,63 @@ def _sidecar(generations_dir: Path, generation_id: str) -> Path:
 def save_generation(generations_dir: Path, gen: Generation) -> None:
     generations_dir.mkdir(parents=True, exist_ok=True)
     _sidecar(generations_dir, gen.id).write_text(gen.model_dump_json(indent=2), encoding="utf-8")
+
+
+def list_generations(generations_dir: Path, *, query: str | None = None,
+                     limit: int = 20) -> tuple[list[dict[str, Any]], int]:
+    """Recent generations, newest first, without the prompt body.
+
+    `query` matches the id, scene, status, model, size and param values. The prompt
+    is searched so a caller can find an image, and is not returned. Returns
+    (page, total_matches).
+    """
+    if not generations_dir.is_dir():
+        return [], 0
+    words = [word.casefold() for word in (query or "").split() if word]
+    found: list[Generation] = []
+    for path in generations_dir.glob("*.json"):
+        try:
+            gen = load_generation(generations_dir, path.stem)
+        except (OSError, json.JSONDecodeError, ValidationError):
+            continue
+        if gen is None:
+            continue
+        if words and not all(word in _searchable(gen) for word in words):
+            continue
+        found.append(gen)
+    found.sort(key=lambda gen: (gen.created_at, gen.id), reverse=True)
+    page = [
+        {
+            "generation_id": gen.id,
+            "status": gen.status,
+            "created_at": gen.created_at,
+            "seed": gen.seed,
+            "model": gen.model,
+            "size": gen.size,
+            "width": gen.width,
+            "height": gen.height,
+            "params": gen.params,
+            "scene": _first_line(gen.scene),
+            "image_path": gen.images[0] if gen.images else None,
+        }
+        for gen in found[:limit]
+    ]
+    return page, len(found)
+
+
+def _searchable(gen: Generation) -> str:
+    parts = [gen.id, gen.status, gen.model, gen.size, gen.scene or "", gen.prompt,
+             gen.negative_prompt or ""]
+    parts.extend(str(value) for value in gen.params.values())
+    return "\n".join(parts).casefold()
+
+
+def _first_line(text: str | None) -> str | None:
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped[:160]
+    return None
 
 
 def load_generation(generations_dir: Path, generation_id: str) -> Generation | None:

@@ -56,21 +56,21 @@ def test_no_appearance_tag_is_flagged_explicit(taxonomy):
     assert [t for t, e in taxonomy.items() if e["kind"] == "appearance" and e.get("explicit")] == []
 
 
-def test_only_public_kinds_are_offered_as_search_filters(danbooru):
-    assert danbooru.filters() == ["appearance", "background", "character", "framing", "garment",
-                                  "general", "lighting", "pose", "series"]
+def test_act_and_exposure_are_offered_as_search_filters(danbooru):
+    assert danbooru.filters() == ["act", "appearance", "background", "character", "exposure",
+                                  "framing", "garment", "general", "lighting", "pose", "series"]
 
 
-def test_search_tags_refuses_a_kind_that_is_not_public(monkeypatch, tmp_path):
+def test_search_tags_accepts_act_and_exposure(monkeypatch, tmp_path):
     monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_package", None)
-    for hidden in ("act", "exposure"):
-        report = json.loads(server.search_tags("on", kind=hidden))
-        assert report["status"] == "error"
-        offered = [k.strip() for k in report["error"].split("Use one of:")[1].split(",")]
-        assert hidden not in offered and "appearance" in offered
-    assert "appearance" in server.get_guide()
+    for kind in ("act", "exposure"):
+        report = json.loads(server.search_tags("bare", kind=kind))
+        assert report.get("status") != "error", report
+        assert report["kind"] == kind
+    guide = server.get_guide()
+    assert "`act`" in guide and "`exposure`" in guide and "explicit" in guide
 
 
 def test_character_entries_hold_only_appearance_and_ordinary_clothing(taxonomy):

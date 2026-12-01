@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from easel.render import library as library_mod
 from easel.render import slots
 
 #: The prompting guide every package ships, next to model.yaml.
@@ -66,6 +67,47 @@ class Operation(BaseModel):
         return self
 
 
+class WireTarget(BaseModel):
+    """A linked input a stack of loaders is spliced onto. `title` disambiguates."""
+    model_config = ConfigDict(extra="forbid")
+    class_type: str
+    input: str
+    title: str | None = None
+
+
+class LoaderInsert(BaseModel):
+    """One loader node per list item. Input names are the node's, not easel's."""
+    model_config = ConfigDict(extra="forbid")
+    class_type: str
+    name_input: str
+    strength_input: str
+    model_input: str
+    output: int = Field(ge=0, default=0)
+    into: WireTarget
+
+
+class LibraryEntry(BaseModel):
+    """A ComfyUI model folder the agent may pick from.
+
+    `param` is the render param that receives a chosen file. Without `insert`, that
+    param is an existing workflow slot (a single filename). With `insert`, the param
+    is a list of `{name, strength}` and the nodes exist only for that one render.
+    """
+    model_config = ConfigDict(extra="forbid")
+    folder: str
+    param: str
+    strength_default: float = 1.0
+    insert: LoaderInsert | None = None
+
+    @model_validator(mode="after")
+    def _folder_is_one_segment(self) -> LibraryEntry:
+        if not self.folder.isascii() or not all(c.isalnum() or c in "_-" for c in self.folder):
+            raise ValueError(f"folder '{self.folder}' must be a single ComfyUI model-folder name")
+        if not self.param:
+            raise ValueError("param is required")
+        return self
+
+
 class Requirements(BaseModel):
     """What a machine needs to run this model. Read by whoever provisions one (the
     setup-environment skill), so it never has to guess sizes for a model."""
@@ -88,6 +130,9 @@ class ModelPackage(BaseModel):
     vocabulary: str | None = None
     operations: dict[str, Operation]
     requirements: Requirements | None = None
+    #: ComfyUI folders this package can list and pass into a render. Keys are the
+    #: kinds `list_library` accepts. Absent means the package lists nothing.
+    library: dict[str, LibraryEntry] = Field(default_factory=dict)
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
@@ -139,6 +184,30 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
         raise PackageError(f"{pkg.name}.{op_name}: {exc}") from None
 
 
+def _validate_library(pkg: ModelPackage, graph: dict) -> None:
+    """A catalog param either fills a real slot or names a stack spliced onto one wire."""
+    op = pkg.operations["generate"]
+    seen: set[str] = set()
+    for kind, entry in pkg.library.items():
+        if not kind:
+            raise PackageError(f"{pkg.name}: a library kind needs a name")
+        if entry.param in seen:
+            raise PackageError(f"{pkg.name}: library entries share the param '{entry.param}'")
+        seen.add(entry.param)
+        if entry.insert is None:
+            if entry.param not in op.params:
+                raise PackageError(
+                    f"{pkg.name} library '{kind}': param '{entry.param}' is not a generate param")
+            continue
+        if entry.param in op.params:
+            raise PackageError(
+                f"{pkg.name} library '{kind}': param '{entry.param}' is already a workflow slot")
+        try:
+            library_mod.require_wire(graph, entry.insert.into)
+        except slots.SlotError as exc:
+            raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
+
+
 def load_package(root: Path) -> ModelPackage:
     """Load and validate the model package in `root` (a folder holding `model.yaml`)."""
     manifest = root / "model.yaml"
@@ -163,10 +232,14 @@ def load_package(root: Path) -> ModelPackage:
     for op_name, op in pkg.operations.items():
         graph = _read_json(root / op.workflow, f"workflow for {pkg.name}.{op_name}")
         _validate_operation(pkg, op_name, op, graph)
+        if op_name == "generate":
+            _validate_library(pkg, graph)
         pkg.graphs[op_name] = graph
         if op.ui_workflow:
             pkg.ui_workflows[op_name] = _read_json(
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
+    if pkg.library and "generate" not in pkg.graphs:
+        raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
     return pkg
 
 
