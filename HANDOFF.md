@@ -33,7 +33,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `E:\dev\easel` | **nenhum** | `main`, 6 commits, último `45274df`. Só existe nesta máquina |
+| **easel** | `E:\dev\easel` | github.com/tcpassos/easel (privado) | `main`, enviado em 1º de dezembro de 2026 |
 | anima-orchestrator | `E:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado, limpo |
 | comfyforge | `E:\dev\comfyforge` | github.com/tcpassos/comfyforge | v1.3.0 publicada no GitHub e no npm |
 | comfyui-docker | `E:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | **correção sem commit** (ver seção 6) |
@@ -75,8 +75,8 @@ cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
 
 ## 3. Para continuar em outra máquina
 
-1. **Levar o repositório do easel.** Ele não tem remoto. Ou crie um repositório no
-   GitHub e faça push, ou copie a pasta `E:\dev\easel` inteira (sem `.venv`).
+1. **Clonar o easel**: `git clone https://github.com/tcpassos/easel.git` (repositório
+   privado).
 2. **Levar ou refazer a correção do `comfyui-docker`**, que está sem commit.
 3. Na máquina nova: Python 3.12+, `uv`, Node (para `npx comfyforge`) e o Claude Code.
 4. Instalar dependências e rodar os testes:
@@ -162,7 +162,8 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   pod novo precisa do contorno descrito em
   `skills/setup-environment/troubleshooting.md`. Depois de publicar, remover o contorno
   da skill.
-- **Repositório do easel no GitHub**, autor e licença no manifesto do plugin.
+- **Autor e licença** no manifesto do plugin, e se o repositório do easel continua
+  privado.
 - **O que fazer com o pod parado.**
 
 ### Trabalho técnico
