@@ -117,6 +117,33 @@ As imagens geradas pelo plugin instalado ficam em
 - **Pod do Runpod `gpuhtoqr5e6hcw`** (`easel-anima`, RTX 3070, Community, US$ 0,13/h
   ligado): está **parado**, com os modelos do Anima no volume de 20 GB. Cobra o disco
   parado até ser encerrado. O comando de partida dele traz o contorno do entrypoint.
+  **Como voltar a usar esse pod.** O jeito normal é pedir uma imagem (ou "prepara o
+  ambiente") numa sessão com os dois plugins instalados: a skill `setup-environment`
+  acha o pod parado, mostra o preço, pede o seu sim e faz o resto. À mão, os passos são:
+
+  1. Ligar o pod pelo servidor MCP do Runpod (`pod-action` com `{"action": "start"}` no
+     id `gpuhtoqr5e6hcw`) ou pelo console do Runpod. A partir daí ele cobra US$ 0,13/h.
+     A aprovação tem de ser dada na própria sessão que vai ligar.
+  2. O endereço do ComfyUI é `https://gpuhtoqr5e6hcw-8188.proxy.runpod.net`. Ele só
+     responde com o pod ligado, e é público e sem autenticação enquanto estiver.
+  3. Apontar o easel para ele: ferramenta `connect` com esse endereço (fica gravado e
+     vale na hora), ou a variável `EASEL_COMFYUI_URL` antes de subir o servidor.
+  4. Esperar ficar pronto: `check_environment` com `wait_seconds: 90`, repetindo até
+     `ready` ser verdadeiro. Como os modelos já estão no volume, costuma levar um ou
+     dois minutos.
+  5. Ao terminar: parar o pod (`pod-action` com `stop`), conferir que ficou `EXITED`, e
+     chamar `connect` sem endereço para o easel voltar ao ComfyUI padrão.
+
+  Se o início for recusado, é porque a GPU daquela máquina foi alugada por outra pessoa
+  (aconteceu com o primeiro pod de teste). Nesse caso a saída é criar um pod novo, que
+  baixa os modelos de novo em cerca de quatro minutos; a skill cuida disso. O id do pod
+  novo será outro, e o endereço muda junto: `https://<id>-8188.proxy.runpod.net`.
+
+  Para criar um pod do zero, os valores usados foram: imagem
+  `tcpassos/comfyui-cloud:latest`, CUDA mínimo 13.0, porta `8188/http`, disco de
+  contêiner de 20 GB, volume de 20 GB em `/workspace`, variáveis
+  `CONFIG_URL=<config publicada>` e `INSTALL_SAGE=false`, e o comando de partida com o
+  contorno do entrypoint, que está em `skills/setup-environment/troubleshooting.md`.
 - **Configs publicadas no comfyforge.app** (expiram em 30 de dezembro de 2026):
   `https://api.comfyforge.app/c/tWL-OZ.json` e `https://api.comfyforge.app/c/hI4KeM.json`.
   Ambas instalam só os três arquivos do Anima-Turbo.
