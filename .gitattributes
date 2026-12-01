@@ -1,0 +1,7 @@
+# Store and check out text files with LF on every platform. A shell script with
+# CRLF breaks inside a Linux container (the interpreter on the first line is not found).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.safetensors binary
