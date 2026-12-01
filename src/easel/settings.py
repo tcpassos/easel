@@ -38,6 +38,9 @@ class PluginSettings:
     http_port: int = 8765
     #: Bearer token every HTTP request must carry. Required unless bound to loopback.
     http_token: str = ""
+    #: Address the HTTP server is reached at from outside (e.g. the Runpod proxy URL).
+    #: When set, results carry an `image_url` next to `image_path`.
+    public_url: str = ""
 
     @property
     def images_dir(self) -> Path:
@@ -61,4 +64,5 @@ def load_settings() -> PluginSettings:
         http_host=os.environ.get("EASEL_HTTP_HOST", "127.0.0.1").strip() or "127.0.0.1",
         http_port=int(os.environ.get("EASEL_HTTP_PORT", "8765")),
         http_token=os.environ.get("EASEL_HTTP_TOKEN", "").strip(),
+        public_url=os.environ.get("EASEL_PUBLIC_URL", "").strip().rstrip("/"),
     )

@@ -14,7 +14,10 @@ import hmac
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
+
+from easel import images
 
 logger = logging.getLogger(__name__)
 
@@ -78,12 +81,34 @@ class BearerTokenMiddleware:
         return False
 
 
-def build_app(server: Any, *, host: str, token: str, path: str = "/mcp") -> ASGIApp:
-    """The MCP server's streamable HTTP app, behind the token when one is set."""
+class _Routes:
+    """Send `/images/...` to the image route (signed URLs, no bearer header, since a
+    browser cannot send one) and every other request to the MCP app."""
+
+    def __init__(self, mcp_app: ASGIApp, image_app: ASGIApp) -> None:
+        self.mcp_app = mcp_app
+        self.image_app = image_app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith(images.PREFIX):
+            await self.image_app(scope, receive, send)
+        else:
+            await self.mcp_app(scope, receive, send)
+
+
+def build_app(server: Any, *, host: str, token: str, images_dir: Path | None = None,
+              path: str = "/mcp") -> ASGIApp:
+    """The MCP server's streamable HTTP app, behind the token when one is set.
+
+    With `images_dir`, `/images/<file>` serves generated images to signed URLs
+    (see easel.images)."""
     check_config(host, token)
-    app = server.streamable_http_app(streamable_http_path=path, host=host)
-    if not token:
+    app: ASGIApp = server.streamable_http_app(streamable_http_path=path, host=host)
+    if token:
+        app = BearerTokenMiddleware(app, token)
+    else:
         logger.warning("serving MCP over HTTP on %s without a token; only this machine "
                        "can reach it", host)
-        return app
-    return BearerTokenMiddleware(app, token)
+    if images_dir is not None:
+        app = _Routes(app, images.ImageRoute(images_dir, images.signing_key(token)))
+    return app

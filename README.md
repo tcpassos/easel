@@ -74,6 +74,7 @@ All through environment variables.
 | `EASEL_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
 | `EASEL_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
 | `EASEL_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
+| `EASEL_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
 
 ### Remote ComfyUI
 
@@ -106,6 +107,13 @@ ComfyUI's own port need not be exposed at all. The alternative to a token is bin
 
 Behind a plain-HTTP port the token travels in clear; put the endpoint behind HTTPS
 (the Runpod proxy URL is HTTPS) or a tunnel.
+
+With `EASEL_PUBLIC_URL` set (for example `https://<pod-id>-8765.proxy.runpod.net`),
+`render`, `get_generation` and `list_generations` also return an `image_url` that serves
+the full image from `/images/<file>`. A browser cannot send the bearer header, so each
+URL carries its own signature, `?sig=`, an HMAC of the file name under a key derived
+from the token. It reveals nothing about the token, and changing the token revokes
+every URL handed out before. A URL does not expire on its own.
 
 The server keeps one ComfyUI address, one model and one data directory for everyone
 connected: `connect` from one client changes it for all. Serve one user per process.

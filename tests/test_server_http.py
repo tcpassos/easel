@@ -1,6 +1,7 @@
 """The streamable HTTP transport: the token gate, and the real server driven over HTTP."""
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -12,6 +13,9 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
+
+# The fake ComfyUI from the stdio test, as a fixture here too.
+from test_server_stdio import comfy  # noqa: F401
 
 from easel import http
 
@@ -61,8 +65,10 @@ def _free_port() -> int:
 
 
 def _env(tmp_path, **extra) -> dict[str, str]:
-    return dict(os.environ, EASEL_DATA_DIR=str(tmp_path / "data"), EASEL_MODEL="anima",
-                EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_TRANSPORT="http", **extra)
+    env = dict(os.environ, EASEL_DATA_DIR=str(tmp_path / "data"), EASEL_MODEL="anima",
+               EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_TRANSPORT="http")
+    env.pop("EASEL_PUBLIC_URL", None)
+    return {**env, **extra}
 
 
 def test_exposed_server_without_token_does_not_start(tmp_path):
@@ -74,10 +80,11 @@ def test_exposed_server_without_token_does_not_start(tmp_path):
 
 
 @pytest.fixture
-def http_server(tmp_path):
+def http_server(tmp_path, comfy):  # noqa: F811  (the imported fixture)
     port = _free_port()
     env = _env(tmp_path, EASEL_HTTP_HOST="127.0.0.1", EASEL_HTTP_PORT=str(port),
-               EASEL_HTTP_TOKEN=TOKEN)
+               EASEL_HTTP_TOKEN=TOKEN, EASEL_COMFYUI_URL=comfy,
+               EASEL_PUBLIC_URL=f"http://127.0.0.1:{port}/")
     proc = subprocess.Popen([sys.executable, "-m", "easel.server"], env=env, cwd=str(tmp_path),
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     deadline = time.monotonic() + 30
@@ -115,3 +122,27 @@ async def test_http_without_token_is_refused(http_server):
         response = await client.post(http_server, json={
             "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_render_result_links_a_signed_image_url(http_server):
+    client = create_mcp_http_client(headers={"Authorization": f"Bearer {TOKEN}"})
+    async with client, streamable_http_client(http_server, http_client=client) as streams,             ClientSession(streams[0], streams[1]) as session:
+        await session.initialize()
+        result = await session.call_tool("render", {"prompt": "1girl", "seed": 5})
+        summary = json.loads(result.content[0].text)
+        listed = json.loads((await session.call_tool("list_generations", {})).content[0].text)
+    assert summary["status"] == "done"
+    url = summary["image_url"]
+    base = http_server.removesuffix("/mcp")
+    assert url.startswith(f"{base}/images/{summary['generation_id']}.png?sig=")
+    assert TOKEN not in url
+    assert listed["generations"][0]["image_url"] == url
+
+    async with httpx.AsyncClient() as plain:  # no bearer header, like a browser
+        image = await plain.get(url)
+        unsigned = await plain.get(url.split("?")[0])
+        forged = await plain.get(url[:-4] + "0000")
+    assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+    assert image.content.startswith(b"\x89PNG")
+    assert unsigned.status_code == 403 and forged.status_code == 403

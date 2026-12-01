@@ -16,7 +16,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from easel import connection, vocab
+from easel import connection, images, vocab
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
 from easel.render import library
@@ -120,6 +120,9 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         summary["error"] = gen.error
     else:
         summary["image_path"] = gen.images[0]
+        url = _image_url(gen.images[0])
+        if url:
+            summary["image_url"] = url
         if len(gen.images) > 1:
             summary["all_images"] = gen.images
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
@@ -128,6 +131,15 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         if preview is not None:
             result.append(preview)
     return result
+
+
+def _image_url(path: str | None) -> str | None:
+    """Where the user can open a saved image, when easel is served over HTTP with a
+    public address. None otherwise: `image_path` is then the way to the file."""
+    cfg = settings()
+    if not path or cfg.transport != "http" or not cfg.public_url:
+        return None
+    return images.url_for(path, cfg.public_url, images.signing_key(cfg.http_token))
 
 
 def _fail(exc: Exception) -> list[Any]:
@@ -391,6 +403,10 @@ def list_generations(query: str | None = None, limit: int = 20) -> str:
     """
     page, total = gen_mod.list_generations(
         settings().generations_dir, query=query, limit=_clamp(limit, GENERATION_LIMIT))
+    for item in page:
+        url = _image_url(item.get("image_path"))
+        if url:
+            item["image_url"] = url
     report: dict[str, Any] = {"count": total, "truncated": total > len(page), "generations": page}
     if not page:
         report["next"] = "No generation matches."
@@ -544,9 +560,14 @@ def main() -> None:
     from easel import http
 
     try:
-        app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token)
+        if cfg.public_url:
+            connection.normalize(cfg.public_url)
+        app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token,
+                             images_dir=cfg.images_dir)
     except http.HttpConfigError as exc:
         sys.exit(f"easel: {exc}")
+    except connection.ConnectionError_ as exc:
+        sys.exit(f"easel: EASEL_PUBLIC_URL: {exc}")
     logger.info("serving MCP at http://%s:%d/mcp (token %s)", cfg.http_host, cfg.http_port,
                 "required" if cfg.http_token else "not required")
     uvicorn.run(app, host=cfg.http_host, port=cfg.http_port, log_level="info")
