@@ -19,6 +19,7 @@ skill has not yet been exercised end to end by an agent.
 | Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
 | Server | `src/easel/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
+| Vocabulary | `vocabularies/<name>/` | The tags a tag-trained model knows, with post counts and aliases. A package names the one it uses; a prose-only model names none. |
 
 Supporting another image model means adding a folder under `models/`. No server code
 changes.
@@ -32,6 +33,8 @@ changes.
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
+| `check_tags` | Verify tags against the vocabulary the model was trained on; suggests the nearest real tags |
+| `search_tags` | Find the tag for an idea, optionally narrowed by kind (character, pose, garment, ...) |
 
 ## Setup
 
@@ -64,6 +67,7 @@ All through environment variables.
 | `EASEL_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
 | `EASEL_MODEL` | `anima` | Which folder under `models/` is active |
 | `EASEL_MODELS_DIR` | `<repo>/models` | Where model packages live |
+| `EASEL_VOCAB_DIR` | `<repo>/vocabularies` | Where tag vocabularies live |
 | `EASEL_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
 | `EASEL_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
 

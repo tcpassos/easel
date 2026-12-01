@@ -16,7 +16,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from easel import connection
+from easel import connection, vocab
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
 from easel.render.client import ComfyClient, ComfyError, ComfyUnauthorized
@@ -28,7 +28,9 @@ logger = logging.getLogger("easel.server")
 INSTRUCTIONS = """\
 Generates images with the user's own ComfyUI. Call `get_guide` first, once per
 conversation: it returns how to write a prompt for the active image model and which
-sizes and params `render` accepts. Then `render`. If a render comes back "running",
+sizes and params `render` accepts. For a model that uses tags, `check_tags` verifies
+the character, series, pose and clothing tags you plan to use and `search_tags` finds
+the tag for an idea. Then `render`. If a render comes back "running",
 call `get_generation`. If a render fails for a reason you cannot fix by changing the
 inputs, call `check_environment`. To use a different ComfyUI (for example a cloud pod
 that was just started), call `connect` with its address."""
@@ -149,6 +151,10 @@ def get_guide() -> str:
     lines += ["", "## Params for `render` (override only when the user asks)"]
     lines += [f"- `{name}`: default `{spec.default}`"
               for name, spec in op.params.items()] or ["- none"]
+    if pkg.vocabulary:
+        lines += ["", f"## Tags (`{pkg.vocabulary}` vocabulary)",
+                  "- `check_tags`: verify character, series, pose and clothing tags first.",
+                  "- `search_tags`: find the tag for an idea, optionally by kind."]
     lines += ["", "---", "", pkg.guide, ""]
     return "\n".join(lines)
 
@@ -237,6 +243,10 @@ async def check_environment(wait_seconds: int = 0) -> str:
         if pkg.requirements.comfyforge_config:
             needs["comfyforge_config"] = str(pkg.root / pkg.requirements.comfyforge_config)
         report["requirements"] = needs
+    if pkg.vocabulary:
+        vocabulary = _vocabulary()
+        report["vocabulary"] = (f"error: {vocabulary}" if isinstance(vocabulary, str)
+                                else f"{vocabulary.name}: {len(vocabulary.tags)} tags")
     deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
     while True:
         try:
@@ -259,6 +269,84 @@ async def check_environment(wait_seconds: int = 0) -> str:
             missing[op_name] = absent
     report["missing_node_types"] = missing or "none"
     report["ready"] = not missing
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+def _vocabulary() -> vocab.Vocabulary | str:
+    """The active model's tag vocabulary, or the reason the tag tools do not apply."""
+    try:
+        pkg = package()
+    except PackageError as exc:
+        return str(exc)
+    if not pkg.vocabulary:
+        return (f"model '{pkg.name}' is prompted in plain language and has no tag "
+                "vocabulary; describe things in sentences instead")
+    try:
+        return vocab.load(settings().vocab_dir, pkg.vocabulary)
+    except vocab.VocabularyError as exc:
+        return str(exc)
+
+
+def _not_applicable(reason: str) -> str:
+    return json.dumps({"status": "not_applicable", "reason": reason}, ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
+def check_tags(tags: list[str]) -> str:
+    """Check tags against what the active image model knows, before using them.
+
+    Check the tags that carry meaning: character names, series, poses, interactions,
+    clothing, setting. Skip quality and rating tags; they come from the guide.
+
+    Each result has a `status`:
+      ok           a real tag. `posts` says how common it is: under about 500 the model
+                   knows it weakly, so also say the same thing in a sentence
+      alias        not the canonical spelling; write the tag in `use` instead
+      not_found    not a tag the model learned. Pick one of `suggestions`, or drop the
+                   tag and describe it in the character's sentence
+      not_checked  a kind of tag the index does not cover (quality, rating, artist)
+
+    Args:
+        tags: The tags to check, with or without underscores or weight syntax.
+    """
+    vocabulary = _vocabulary()
+    if isinstance(vocabulary, str):
+        return _not_applicable(vocabulary)
+    results = [vocabulary.check(tag) for tag in tags[:60]]
+    counts: dict[str, int] = {}
+    for result in results:
+        counts[result["status"]] = counts.get(result["status"], 0) + 1
+    return json.dumps({"vocabulary": vocabulary.name, "summary": counts, "results": results},
+                      ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
+def search_tags(query: str, kind: str | None = None, limit: int = 10) -> str:
+    """Find the tags the active image model knows for an idea, most common first.
+
+    Search with one to three plain words ("hug behind", "umbrella", "sailor"), not a
+    sentence. A common tag is one the model draws reliably.
+
+    Args:
+        query: Words the tag should contain.
+        kind: Narrow the results: `character`, `series`, `pose`, `garment`, `framing`,
+            `lighting` or `background`. Omit to search everything.
+        limit: How many results, up to 30.
+    """
+    vocabulary = _vocabulary()
+    if isinstance(vocabulary, str):
+        return _not_applicable(vocabulary)
+    wanted = (kind or "").strip().lower() or None
+    if wanted and wanted not in vocabulary.filters():
+        return _fail(ValueError(
+            f"unknown kind '{kind}'. Use one of: {', '.join(vocabulary.filters())}"))[0]
+    hits = vocabulary.search(query, kind=wanted, limit=limit)
+    report: dict[str, Any] = {"vocabulary": vocabulary.name, "query": query, "results": hits}
+    if wanted:
+        report["kind"] = wanted
+    if not hits:
+        report["next"] = ("No tag matches. Try fewer or different words, or describe it "
+                          "in a sentence instead of a tag.")
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 

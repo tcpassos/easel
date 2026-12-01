@@ -54,9 +54,9 @@ Rules for the sheet:
   against her chest and looks out of the window" is.
 - **Decide left and right** whenever there is more than one character. Leaving it
   open is the most common cause of merged or swapped figures.
-- **Known characters keep their canon look.** If a character-lookup tool is
-  available, use it and take appearance from its result. Without one, use only
-  traits you are certain of, and tell the user if you are unsure about a character.
+- **Known characters keep their canon look.** Use only traits you are certain of,
+  and tell the user if you are unsure about a character. If a character-lookup tool
+  is available, take the appearance from it instead.
 - **Something should be happening.** Prefer an action to a pose.
 
 Show the sheet to the user only when you had to choose a concept for them in step 2,
@@ -64,8 +64,9 @@ or when they ask. Otherwise keep going.
 
 ## 4. Write the prompt
 
-Translate the sheet into a prompt by following the guide from step 1 exactly. If
-tag tools are available, check pose, clothing and setting tags you are not sure exist.
+Translate the sheet into a prompt by following the guide from step 1 exactly. When
+the guide tells you to verify tags and the tag tools apply to this model, do it in one
+`check_tags` call before rendering, and fix what it reports.
 
 Do not show the prompt unless the user asks for it. They are talking about a picture,
 not about tags.

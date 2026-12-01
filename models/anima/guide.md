@@ -30,8 +30,8 @@ One line, in this order:
    For an image with no people: `no humans`.
 4. each character's identity tag: the name the series uses, lowercase, family name
    first where the series does (`ikari shinji`), with the series in brackets only when
-   the name alone is ambiguous (`fern (sousou no frieren)`). If a character-lookup tool
-   is available, take the tag from it instead of composing it.
+   the name alone is ambiguous (`fern (sousou no frieren)`). Confirm it with
+   `check_tags`, or find it with `search_tags` and kind `character`.
 5. the series name, once, lowercase with spaces
 6. at most one pose or interaction tag for the whole scene (`holding hands`,
    `sitting`, `hug from behind`)
@@ -72,10 +72,13 @@ size, at most one angle.
 
 - Lowercase, spaces instead of underscores: `long hair`, `hug from behind`.
 - Score tags keep the underscore: `score_7`.
-- Use tags that exist. An invented tag is ignored at best. When you are not sure a
-  pose, clothing or setting tag exists, say the same thing in the character's sentence
-  instead, where plain language is always understood. If a tag-checking tool is
-  available, use it.
+- Use tags that exist. An invented tag is ignored at best. Before rendering, pass
+  the character, series, pose and clothing tags you plan to use to `check_tags`, and
+  use `search_tags` to find the tag for an idea. Do not check quality or rating tags.
+- A tag that is not found, or that has few posts, is better said in the character's
+  sentence, where plain language is always understood.
+- A bare first name can be a different tag: `fern` is a plant, the character is
+  `fern (sousou no frieren)`. `check_tags` points this out in `see_also`.
 
 ## Writing the sentences
 
