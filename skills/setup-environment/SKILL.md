@@ -29,16 +29,20 @@ Make these reads first, every time:
 1. `check_environment`. Note `ready`, `comfyui_url`, and the `requirements` block
    (VRAM, disk sizes, and the path of the package's base comfyforge config).
 2. If the Runpod tools are present, list the pods. Only pods whose name starts with
-   `easel-` are yours to consider.
+   `easel-` are candidates.
 
 Then take exactly one path:
 
 | What you found | Path |
 |---|---|
 | `ready` is true | Nothing to set up. Say so and stop, unless the user wants a different model or extra files |
-| A stopped `easel-` pod exists | Step 5, **start** it. Its volume already holds the models |
+| A stopped `easel-` pod exists | **Ask the user** whether to start it, naming it and its price per hour. On a yes, step 5, **start** it. Its volume already holds the models |
 | No usable pod, Runpod tools present | Steps 2 to 6, **create** one |
 | The user wants their own computer, or there are no Runpod tools | [local.md](local.md) |
+
+A pod you found by listing is not yours to touch until the user says so: the name
+only makes it a candidate. Their yes to starting that pod is what makes it yours for
+this conversation.
 
 ## 2. Find out what will be created
 
@@ -54,12 +58,14 @@ Do not ask about GPUs, disks or data centers. Those come from the reads.
 Start from the package's base config (the `comfyforge_config` path from step 1):
 
 ```
-npx comfyforge init --no-interactive --from <base config> -o <work dir>/config.json \
+npx --yes comfyforge@latest init --no-interactive --from <base config> -o <work dir>/config.json \
     --model "loras=<url>" --model "diffusion_models=<url>#<filename>"
-npx comfyforge publish <work dir>/config.json --json
+npx --yes comfyforge@latest publish <work dir>/config.json --json
 ```
 
-With no extras, publish the base config as it is. Keep the `url` and `expiresAt` from
+Always use the `npx --yes comfyforge@latest` form: it runs the published version and
+does not depend on whatever is installed on the machine. With no extras, publish the
+base config as it is. Keep the `url` and `expiresAt` from
 the JSON output; the URL is what the machine installs from.
 
 - Never put a token in a model URL. `publish` refuses a config that embeds one; do not
@@ -69,14 +75,22 @@ the JSON output; the URL is what the machine installs from.
 
 ## 4. Choose the machine and get a yes
 
-Read GPU stock and price for pods now; never quote a price from memory. Pick the
-cheapest GPU in stock that has at least `min_vram_gb` of VRAM and satisfies the image's
-CUDA floor (see [troubleshooting.md](troubleshooting.md) for the image tags).
+Read GPU stock and price for pods now; never quote a price from memory. Stock and
+price differ between Runpod's two clouds, and a read covers one cloud at a time, so
+read **both** (`SECURE` and `COMMUNITY`), each with the image's CUDA floor (see
+[troubleshooting.md](troubleshooting.md) for the image tags). Quote each price from the
+read of the cloud you would create in.
 
-Then show the user, in one message: the GPU, its price per hour, the two disk sizes,
-the data center, and their account balance. **Create nothing until they say yes.** This
-holds even when they asked for the environment in the first place: the request is not
-the approval of a price they have not seen.
+Pick the cheapest GPU in stock, across both clouds, with at least `min_vram_gb` of
+VRAM. That number is a size the model was verified to run on, so a card of exactly
+that size is fine. Offer one step up as the alternative.
+
+Then show the user, in one message: the GPU and its cloud, its price per hour, the two
+disk sizes, the data center when the read gives one, and their account balance.
+**Create or start nothing until they say yes.** Starting a stopped pod bills the same
+hourly rate as a new one, so it needs the same yes. This holds even when they asked
+for the environment in the first place: the request is not the approval of a price
+they have not seen.
 
 ## 5. Create or start, then wait for ComfyUI
 
@@ -95,19 +109,26 @@ the approval of a price they have not seen.
 the GPU is gone, tell the user and offer to create a new pod; do not delete the old one.
 
 The pod's address is `https://<pod id>-8188.proxy.runpod.net`. Call `connect` with it
-straight away, then call `check_environment` until `ready` is true. A pod that reports
-RUNNING is not a ComfyUI that is up: the first boot downloads the models.
+straight away. Then wait by calling `check_environment` with `wait_seconds: 90`, again
+and again, until `ready` is true. Each call holds for up to 90 seconds, so no other
+waiting or polling command is needed. A pod that reports RUNNING is not a ComfyUI that
+is up: the first boot pulls the image and downloads the models, typically 3 to 6
+minutes.
 
 - Wait with patience, not with a second pod. Never create another machine because the
   first is slow.
-- If it is not ready after about ten minutes, read the pod's **container** logs (not
-  the system logs, which are only image-pull noise), find the failing line, and use
-  [troubleshooting.md](troubleshooting.md). Report the cause; do not guess.
+- After about seven calls (ten minutes) without `ready`, read the pod's **container**
+  logs, find the failing line, and use [troubleshooting.md](troubleshooting.md). Ask
+  for the container source only: the system source is image-pull noise. Container logs
+  do not exist until the image has been pulled, so an empty or timed-out read in the
+  first minutes is normal. Report the cause you found; do not guess.
 
 ## 6. Prove it, then hand over
 
-Render one small test image with `render` and look at it. Only then tell the user the
-environment is ready, with:
+Render one test image with `render` and look at it: a trivial subject (a single
+object on a table), the default size, no other params. Its only job is to show that
+the models load and an image comes back. Only then tell the user the environment is
+ready, with:
 
 - the pod id and name, the GPU, and the price per hour that is now running
 - the ComfyUI address, and that it is public and unauthenticated while the pod is on
@@ -135,10 +156,10 @@ hour. Never leave that unsaid.
 
 ## Rules that always hold
 
-- Stop, start, change or terminate only a pod you created or started in this
-  conversation, or one the user named. A pod you merely found by listing is not yours,
-  whatever its name.
-- Every create needs the user's yes to the quoted price.
+- Stop, start, change or terminate only a pod you created in this conversation, one
+  the user named, or one the user agreed to when you asked about it. A pod you merely
+  found by listing is a candidate to ask about, whatever its name.
+- Every create and every start needs the user's yes to the quoted price.
 - Never ask for a token, key or password in chat, and never print one. If a credential
   is missing, name the environment variable the user must set.
 - Connect only to an address the user gave you or to a machine started for them in

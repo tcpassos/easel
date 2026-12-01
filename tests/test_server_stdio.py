@@ -97,6 +97,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
 
         before = json.loads((await session.call_tool("check_environment", {})).content[0].text)
         assert before["comfyui_url_source"] == "default" and before["comfyui"].startswith("error")
+        assert before["ready"] is False  # always present, even when nothing answers
         assert before["requirements"]["min_vram_gb"] > 0
         assert os.path.isfile(before["requirements"]["comfyforge_config"])
 

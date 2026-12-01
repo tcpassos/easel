@@ -1,5 +1,5 @@
 {
   "name": "easel",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Generate illustrations from a chat idea through your own ComfyUI: scene ideation, model-specific prompting, rendering and iteration."
 }

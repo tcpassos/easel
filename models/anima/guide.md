@@ -26,8 +26,12 @@ One line, in this order:
 1. `masterpiece, best quality, score_7`
 2. the rating: `safe` (default) or `sensitive` (mildly suggestive, swimwear, etc.)
 3. subject count: boys first, then girls, then others — `1girl`, `2girls`,
-   `1boy, 1girl`, `1other`. For an image with no people: `no humans`.
-4. each character's identity tag, exactly as the character lookup gives it
+   `1boy, 1girl`, `1other`. Count people only (see "Mecha, creatures and objects").
+   For an image with no people: `no humans`.
+4. each character's identity tag: the name the series uses, lowercase, family name
+   first where the series does (`ikari shinji`), with the series in brackets only when
+   the name alone is ambiguous (`fern (sousou no frieren)`). If a character-lookup tool
+   is available, take the tag from it instead of composing it.
 5. the series name, once, lowercase with spaces
 6. at most one pose or interaction tag for the whole scene (`holding hands`,
    `sitting`, `hug from behind`)
@@ -68,8 +72,10 @@ size, at most one angle.
 
 - Lowercase, spaces instead of underscores: `long hair`, `hug from behind`.
 - Score tags keep the underscore: `score_7`.
-- Use tags that exist. If the tag tools are available, check any pose, clothing or
-  setting tag you are not sure about. An invented tag is ignored at best.
+- Use tags that exist. An invented tag is ignored at best. When you are not sure a
+  pose, clothing or setting tag exists, say the same thing in the character's sentence
+  instead, where plain language is always understood. If a tag-checking tool is
+  available, use it.
 
 ## Writing the sentences
 
@@ -103,6 +109,30 @@ This is where prompts go wrong. Three rules:
 
 When who-does-what matters (who holds the umbrella, who leans on whom), state it
 once from each side, consistently. Never leave the direction to be inferred.
+
+## Mecha, creatures and objects
+
+A named non-human subject (a mecha, a monster, a vehicle, a familiar) is treated like
+a character in block 2 and unlike one in block 1:
+
+- **Block 1:** add its name tag and its series, but **no count tag** for it. A boy
+  facing a giant robot is `1boy`, not `1boy, 1other`.
+- **Block 2:** give it its own sentence block, named once, with where it is, what it
+  looks like and what it is doing, exactly as for a person.
+- Say the scale outright when it matters ("towers over the boy", "fills the upper half
+  of the image"). Relative size is the thing these scenes most often get wrong.
+
+This was rendered once and came out as written, with a boy and a giant mecha:
+
+```
+masterpiece, best quality, score_7, safe, 1boy, ikari shinji, eva 01, neon genesis evangelion, looking up
+
+In the foreground at the bottom center, seen from behind, Ikari Shinji, a boy with short brown hair, wearing a white short-sleeved shirt and black pants, stands on a metal catwalk with his arms at his sides and his head tilted back, looking up.
+
+Behind the catwalk and facing him, EVA 01, a giant purple humanoid mecha with green accents and a single horn on its forehead, towers over the boy, its huge head and shoulders filling the upper half of the image.
+
+hangar, catwalk, railing, steel beams, industrial pipes, ceiling lights, backlighting, wide shot, from below
+```
 
 ## Pose and interaction tags
 

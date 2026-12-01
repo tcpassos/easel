@@ -6,10 +6,12 @@ which image model is driven, and how, comes from the active model package
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
 import sys
+import time
 from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -17,7 +19,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from easel import connection
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
-from easel.render.client import ComfyClient, ComfyError
+from easel.render.client import ComfyClient, ComfyError, ComfyUnauthorized
 from easel.render.generate import Generation, RenderInputError
 from easel.settings import PluginSettings, load_settings
 
@@ -200,13 +202,26 @@ async def get_generation(generation_id: str) -> list[Any]:
     return _report(gen, with_inputs=True)
 
 
+#: Longest a single `check_environment` call waits for ComfyUI to come up. Kept under
+#: typical MCP client tool timeouts; the caller repeats the call to wait longer.
+MAX_ENVIRONMENT_WAIT = 90
+
+
 @mcp.tool()
-async def check_environment() -> str:
+async def check_environment(wait_seconds: int = 0) -> str:
     """Check that the plugin can render: the model package loads, ComfyUI answers, and
-    every node type the workflows use is installed. Run this when a render fails."""
+    every node type the workflows use is installed. `ready` is true only when all three
+    hold. Also reports what a machine needs to run the model (`requirements`).
+
+    Args:
+        wait_seconds: Keep checking for up to this many seconds (at most 90) until
+            ComfyUI answers. Use it after starting a machine, and call again while
+            `ready` is false and the error says ComfyUI is not up yet.
+    """
     cfg = settings()
     url, source = comfyui_url()
-    report: dict[str, Any] = {"comfyui_url": url, "comfyui_url_source": source,
+    report: dict[str, Any] = {"ready": False,
+                              "comfyui_url": url, "comfyui_url_source": source,
                               "comfyui_auth": _auth_state(url),
                               "model": cfg.model,
                               "data_dir": str(cfg.data_dir)}
@@ -222,12 +237,20 @@ async def check_environment() -> str:
         if pkg.requirements.comfyforge_config:
             needs["comfyforge_config"] = str(pkg.root / pkg.requirements.comfyforge_config)
         report["requirements"] = needs
-    try:
-        installed = await _client().node_types()
-        report["comfyui"] = "ok"
-    except ComfyError as exc:
-        report["comfyui"] = f"error: {exc}"
-        return json.dumps(report, ensure_ascii=False, indent=2)
+    deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
+    while True:
+        try:
+            installed = await _client().node_types()
+            report["comfyui"] = "ok"
+            break
+        except ComfyUnauthorized as exc:  # waiting will not fix a refused credential
+            report["comfyui"] = f"error: {exc}"
+            return json.dumps(report, ensure_ascii=False, indent=2)
+        except ComfyError as exc:
+            if time.monotonic() >= deadline:
+                report["comfyui"] = f"error: {exc}"
+                return json.dumps(report, ensure_ascii=False, indent=2)
+            await asyncio.sleep(5)
     missing: dict[str, list[str]] = {}
     for op_name, graph in pkg.graphs.items():
         used = {n.get("class_type") for n in graph.values() if isinstance(n, dict)}

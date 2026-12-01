@@ -1,0 +1,82 @@
+"""check_environment: `ready` is always reported, and waiting retries until ComfyUI is up."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from easel import server
+from easel.render.client import ComfyUnauthorized, ComfyUnreachable
+
+
+class _Client:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    async def node_types(self):
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+@pytest.fixture
+def env(monkeypatch, tmp_path):
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_package", None)
+    naps = []
+
+    async def nap(seconds):
+        naps.append(seconds)
+
+    monkeypatch.setattr(server.asyncio, "sleep", nap)
+
+    def use(outcomes):
+        client = _Client(outcomes)
+        monkeypatch.setattr(server, "_client", lambda: client)
+        return client
+
+    return use, naps
+
+
+def _installed():
+    graph = server.package().graphs["generate"]
+    return {node["class_type"] for node in graph.values()}
+
+
+@pytest.mark.asyncio
+async def test_not_up_reports_ready_false_without_waiting(env):
+    use, naps = env
+    client = use([ComfyUnreachable("not up yet")])
+    report = json.loads(await server.check_environment())
+    assert report["ready"] is False and "not up yet" in report["comfyui"]
+    assert client.calls == 1 and naps == []
+
+
+@pytest.mark.asyncio
+async def test_waiting_retries_until_comfyui_answers(env):
+    use, naps = env
+    client = use([ComfyUnreachable("404"), ComfyUnreachable("502"), _installed()])
+    report = json.loads(await server.check_environment(wait_seconds=60))
+    assert report["ready"] is True and report["comfyui"] == "ok"
+    assert client.calls == 3 and len(naps) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_refused_credential_is_not_waited_on(env):
+    use, naps = env
+    client = use([ComfyUnauthorized("refused")])
+    report = json.loads(await server.check_environment(wait_seconds=60))
+    assert report["ready"] is False and "refused" in report["comfyui"]
+    assert client.calls == 1 and naps == []
+
+
+@pytest.mark.asyncio
+async def test_missing_nodes_mean_not_ready(env):
+    use, _ = env
+    use([{"SaveImage"}])
+    report = json.loads(await server.check_environment())
+    assert report["ready"] is False and "KSampler" in report["missing_node_types"]["generate"]

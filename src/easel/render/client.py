@@ -196,5 +196,7 @@ class ComfyClient:
         """Every node class ComfyUI has registered (from /object_info)."""
         response = await self._request("GET", "/object_info", timeout=60.0)
         if response.status_code != 200:
-            raise ComfyError(f"ComfyUI /object_info returned HTTP {response.status_code}")
+            raise ComfyUnreachable(
+                f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
+                "/object_info; it is not up yet, or the address is wrong")
         return set(response.json())

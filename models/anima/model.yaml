@@ -11,7 +11,7 @@ negative: true
 # What a machine needs to run this package. The disk sizes cover the default
 # comfyforge.json (5.6 GB of models) with room for a few more files.
 requirements:
-  min_vram_gb: 8          # measured on 16 GB only; whether 8 GB is enough is unverified
+  min_vram_gb: 8          # verified: Anima-Turbo renders on an 8 GB RTX 3070
   container_disk_gb: 20
   volume_gb: 20
   comfyforge_config: comfyforge.json
