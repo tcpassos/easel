@@ -156,3 +156,7 @@ plugin also registers [mcp-danbooru-characters](https://github.com/tcpassos/mcp-
 filtered to appearance and ordinary clothing. The model guide and the generate-image
 skill name those tools; without that server the agent writes the tags it is sure of
 and says the rest in plain language.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

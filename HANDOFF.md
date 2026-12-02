@@ -194,8 +194,6 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   menina de 12 anos. A regra agora está na skill `generate-image`; não existe
   bloqueio no código do easel, por escolha sua. Resultados do teste: ~29 tokens/s numa
   A40, 19,4 GB de VRAM com contexto de 32k, 1 a 3 minutos por pedido.
-- **Autor e licença** no manifesto do plugin, e se o repositório do easel continua
-  privado.
 - **O que fazer com o pod parado.**
 
 ### Trabalho técnico
@@ -211,8 +209,9 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    `Sn0w123/booru-characters`, ~21 mil, com variantes), filtrados para aparência e
    roupa comum. As fichas próprias do easel (`characters.json`) e o
    `build_characters.py` foram retirados.
-5. **Conferir a licença** do dataset `Sn0w123/booru-characters` antes de publicar a
-   imagem `easel-stack` com o mcp-danbooru dentro.
+5. **Licenças:** o easel é público e MIT (`LICENSE`, autor no manifesto do plugin). O
+   dataset `Sn0w123/booru-characters` do mcp-danbooru é MIT; as descrições do wiki
+   usadas no `suggest_tags` são CC-BY-SA-4.0, com crédito no README dele.
 6. **`.gitattributes` com LF** no easel, para não repetir o problema do Docker.
 7. **Listar gerações antigas**: hoje só dá para reabrir uma geração sabendo o id.
 8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
