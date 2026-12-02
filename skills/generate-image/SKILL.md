@@ -116,6 +116,13 @@ tools:
    (`get_guide` names it). Leave out results made for another base model.
 2. Show a short list: name, base model, what it does, its trigger words, and its page
    link. Do not install anything yet.
+   When you also have an image search tool (for example `search_images`), make the
+   list a gallery, so the user can choose by looking: keep it to at most 6 results,
+   and for each one fetch 2 or 3 example images made with that exact version (filter
+   by its version id) and show them under its name as `![](url)`, side by side on one
+   line. Use the preview link the tool returns; when it contains `original=true`,
+   replace that part with `width=450` so the images load fast. Show no image you did
+   not get from the tool, and skip any that is not safe for work.
 3. Install only the result the user picks, after the confirmation in step 2 above,
    using the download link of that exact file. The user choosing from your list counts
    as asking for it.
