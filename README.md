@@ -37,7 +37,8 @@ changes.
 | `search_tags` | Find the tag for an idea, optionally narrowed by kind (character, pose, garment, ...) |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
-| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com) into ComfyUI's folder for a library kind. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
+| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
+| `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory |
 
 ## Setup
 

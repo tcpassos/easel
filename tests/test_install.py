@@ -198,3 +198,88 @@ def test_civitai_name_comes_from_content_disposition(tmp_path):
                            name=None, max_bytes=2**30, transport=httpx.MockTransport(full))
     assert done.name == "Neon_Glow.safetensors"
     assert (tmp_path / done.name).read_bytes() == body
+
+
+# ----- model versions: same-family check, use_file, and renders that follow it -----
+
+DEFAULT_MODEL = "anima-turbo-v1.1.safetensors"
+
+
+def _model(layout: dict[str, list[int]], payload: int = 4096) -> bytes:
+    tensors, offset = {}, 0
+    for name, shape in layout.items():
+        tensors[name] = {"dtype": "F16", "shape": shape, "data_offsets": [offset, offset + 2]}
+        offset += 2
+    header = json.dumps({"__metadata__": {"format": "pt"}, **tensors}).encode()
+    return struct.pack("<Q", len(header)) + header + bytes(payload)
+
+
+ANIMA = {f"blocks.{i}.attn.weight": [64, 64] for i in range(20)}
+OTHER = {f"down.{i}.conv.weight": [32, 3, 3, 3] for i in range(20)}
+
+
+@pytest.fixture
+def with_default_model(shared):
+    (shared / "diffusion_models").mkdir()
+    (shared / "diffusion_models" / DEFAULT_MODEL).write_bytes(_model(ANIMA))
+    return shared
+
+
+@pytest.mark.asyncio
+async def test_a_new_version_of_the_model_is_installed(with_default_model, monkeypatch):
+    body = _model({**ANIMA, "extra.bias": [64]})
+    _use(monkeypatch, FakeHost(body, name="anima-v2.safetensors"))
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/anima-v2.safetensors", kind="model"))
+    assert report["status"] == "installed", report
+    assert report["checked_against"] == DEFAULT_MODEL
+    assert "use_file" in report["next"]
+
+
+@pytest.mark.asyncio
+async def test_a_model_of_another_family_is_refused(with_default_model, monkeypatch):
+    _use(monkeypatch, FakeHost(_model(OTHER), name="sdxl.safetensors"))
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/sdxl.safetensors", kind="model"))
+    assert report["status"] == "refused" and DEFAULT_MODEL in report["error"]
+    assert sorted(p.name for p in (with_default_model / "diffusion_models").iterdir()) == [DEFAULT_MODEL]
+
+
+def test_same_family_tolerates_a_few_changes():
+    ref = {"__metadata__": {}, **{k: {"shape": v} for k, v in ANIMA.items()}}
+    near = dict(ref)
+    near.pop("blocks.0.attn.weight")
+    install.check_same_family(near, ref, "ref")             # 19 of 20 still match
+    with pytest.raises(install.InstallError):
+        install.check_same_family({k: {"shape": [1]} for k in ANIMA}, ref, "ref")
+
+
+@pytest.mark.asyncio
+async def test_use_file_makes_every_render_use_the_file(with_default_model, monkeypatch):
+    (with_default_model / "diffusion_models" / "anima-v2.safetensors").write_bytes(_model(ANIMA))
+    seen: list[dict] = []
+
+    async def fake_start(client, pkg, gens, **kw):
+        seen.append(kw["params"] or {})
+        raise server.RenderInputError("stop here")
+
+    monkeypatch.setattr(server.gen_mod, "start", fake_start)
+
+    missing = json.loads(await server.use_file("model", "nope.safetensors"))
+    assert missing["status"] == "error"
+    assert json.loads(await server.use_file("lora", "x.safetensors"))["status"] == "error"
+
+    chosen = json.loads(await server.use_file("model", "anima-v2.safetensors"))
+    assert chosen["status"] == "ok" and chosen["in_use"] == "anima-v2.safetensors"
+    assert "in use: `anima-v2.safetensors`" in server.get_guide()
+
+    await server.render("a lighthouse")
+    await server.render("a lighthouse", params={"model": DEFAULT_MODEL, "steps": 12})
+    assert seen[0] == {"model": "anima-v2.safetensors"}
+    assert seen[1] == {"model": DEFAULT_MODEL, "steps": 12}     # explicit params win
+
+    reset = json.loads(await server.use_file("model"))
+    assert reset["in_use"] == DEFAULT_MODEL
+    await server.render("a lighthouse")
+    assert seen[2] == {}
+    assert "in use:" not in server.get_guide()

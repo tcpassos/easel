@@ -16,7 +16,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from easel import connection, images, vocab
+from easel import choices, connection, images, vocab
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
@@ -34,7 +34,8 @@ sizes and params `render` accepts. For a model that uses tags, `check_tags` veri
 the character, series, pose and clothing tags you plan to use and `search_tags` finds
 the tag for an idea. Then `render`. `list_library` names the model files and LoRAs ComfyUI actually has;
 pass one of those names in `params`, and do not invent a filename. `install_file` downloads
-a LoRA by link, only after the user confirms it. `list_generations`
+a LoRA or a model version by link, only after the user confirms it; `use_file` makes a
+model file the one every later render uses. `list_generations`
 lists earlier renders; `get_generation` opens one by id. If a render comes back
 "running", call `get_generation`. If a render fails for a reason you cannot fix by
 changing the inputs, call `check_environment`. To use a different ComfyUI (for example
@@ -166,7 +167,10 @@ def get_guide() -> str:
     lines += [f"- `{name}`: {w}x{h}" + (" (default)" if i == 0 else "")
               for i, (name, (w, h)) in enumerate(op.sizes.items())]
     lines += ["", "## Params for `render` (override only when the user asks)"]
+    chosen = _chosen(pkg)
     lines += [f"- `{name}`: default `{spec.default}`"
+              + (f"; in use: `{chosen[name]}` (chosen with `use_file`, applied to every "
+                 "render)" if name in chosen else "")
               for name, spec in op.params.items()] or ["- none"]
     lines += _library_lines(pkg)
     if pkg.vocabulary:
@@ -199,10 +203,12 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     """
     cfg = settings()
     try:
+        pkg = package()
+        merged = {**_chosen(pkg), **(params or {})}
         client = _client()
-        gen = await gen_mod.start(client, package(), cfg.generations_dir, prompt=prompt,
+        gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
-                                  params=params, scene=scene)
+                                  params=merged or None, scene=scene)
         gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait)
     except (ComfyError, PackageError, RenderInputError) as exc:
@@ -331,7 +337,8 @@ def _library_lines(pkg: ModelPackage) -> list[str]:
              "param named here. Do not invent a filename."]
     for kind, entry in pkg.library.items():
         if entry.insert is None:
-            lines.append(f"- `{kind}`: files for param `{entry.param}`.")
+            lines.append(f"- `{kind}`: files for param `{entry.param}`. `use_file` makes one "
+                         "of them the file every later render uses.")
         else:
             lines.append(
                 f"- `{kind}`: param `{entry.param}`, a list of "
@@ -414,13 +421,16 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
 
     Only after the user has confirmed this exact link. A LoRA works only with the image
     model it was trained for: check that it was made for the active model in
-    `get_guide`. Accepts https links to a `.safetensors` file on huggingface.co or
-    civitai.com; never replaces an existing file. Access tokens come from easel's
-    environment, never from chat. Afterwards `list_library` shows the file.
+    `get_guide`. For the model kind (another version or fine-tune of the active image
+    model), the download must have the default model's weight layout, or it is
+    discarded; a model of another family is refused. Accepts https links to a
+    `.safetensors` file on huggingface.co or civitai.com; never replaces an existing
+    file. Access tokens come from easel's environment, never from chat. Afterwards
+    `list_library` shows the file.
 
     Args:
         url: The file's download link (huggingface.co `.../resolve/...` or civitai.com).
-        kind: A library kind from get_guide, such as `lora`.
+        kind: A library kind from get_guide, such as `lora` or `model`.
         name: File name to save as, ending in .safetensors. Omit to use the link's name.
     """
     reason = _install_unavailable()
@@ -436,10 +446,14 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
         return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
     cfg = settings()
     folder = cfg.comfyui_models_dir / entry.folder
+    # A single-value kind (the model itself) must match the package's default file,
+    # which the workflow and the guide were made for.
+    spec = pkg.operation(gen_mod.OPERATION).params.get(entry.param)
+    reference = folder / str(spec.default) if entry.insert is None and spec else None
     try:
         done = await asyncio.to_thread(
             install_mod.install, url, folder, name=name,
-            max_bytes=cfg.install_max_mb * 2**20)
+            max_bytes=cfg.install_max_mb * 2**20, reference=reference)
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
@@ -454,9 +468,66 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
     except ComfyError:
         listed = False
     report["listed"] = listed
-    report["next"] = (f"Pass \"{done.name}\" in params.{entry.param}." if listed else
-                      "ComfyUI does not list it yet; call list_library in a moment.")
+    if reference is not None:
+        report["checked_against"] = (reference.name if reference.is_file() else
+                                     f"not checked: '{reference.name}' is not installed")
+    if not listed:
+        report["next"] = "ComfyUI does not list it yet; call list_library in a moment."
+    elif entry.insert is None:
+        report["next"] = (f"Call use_file(kind=\"{kind}\", name=\"{done.name}\") if the user "
+                          "wants every render to use it.")
+    else:
+        report["next"] = f"Pass \"{done.name}\" in params.{entry.param}."
     return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+def _chosen(pkg: ModelPackage) -> dict[str, str]:
+    """Files chosen with `use_file` for params the active package still has."""
+    op = pkg.operation(gen_mod.OPERATION)
+    return {k: v for k, v in choices.read(settings().data_dir, pkg.name).items()
+            if k in op.params}
+
+
+@mcp.tool()
+async def use_file(kind: str, name: str | None = None) -> str:
+    """Make an installed file the one every later render uses, such as another version
+    of the image model. Only when the user asked for it. An explicit value in a render's
+    `params` still wins for that render. Call with no `name` to go back to the default.
+
+    Args:
+        kind: A library kind from get_guide that fills one param, such as `model`.
+            LoRAs are not chosen this way; pass them in `params` per render.
+        name: A file name exactly as `list_library` returns it. Omit to reset.
+    """
+    try:
+        pkg = package()
+    except PackageError as exc:
+        return _fail(exc)[0]
+    entry = pkg.library.get(kind)
+    if entry is None:
+        kinds = ", ".join(sorted(pkg.library)) or "none"
+        return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
+    spec = pkg.operation(gen_mod.OPERATION).params.get(entry.param)
+    if entry.insert is not None or spec is None:
+        return _fail(ValueError(f"'{kind}' is not chosen once for all renders; pass it in "
+                                f"params.{entry.param} on each render"))[0]
+    data_dir = settings().data_dir
+    if name is None:
+        choices.write(data_dir, pkg.name, entry.param, None)
+        return json.dumps({"status": "ok", "param": entry.param, "in_use": spec.default,
+                           "note": "back to the package default"}, ensure_ascii=False, indent=2)
+    try:
+        files = await _client().model_files(entry.folder)
+    except ComfyError as exc:
+        return _fail(exc)[0]
+    if not library.file_installed(files, name):
+        return _fail(ValueError(f"'{name}' is not in ComfyUI's {entry.folder} folder; call "
+                                f"list_library('{kind}') for the installed names"))[0]
+    choices.write(data_dir, pkg.name, entry.param, name)
+    return json.dumps({"status": "ok", "param": entry.param, "in_use": name,
+                       "default": spec.default,
+                       "note": "every render now uses this file unless params say otherwise"},
+                      ensure_ascii=False, indent=2)
 
 
 @mcp.tool()

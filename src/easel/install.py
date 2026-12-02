@@ -195,8 +195,8 @@ def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
         raise InstallError(f"incomplete: {pos - start} of {end - start + 1} bytes")
 
 
-def check_safetensors(path: Path) -> None:
-    """Raise InstallError unless the file starts with a safetensors JSON header."""
+def check_safetensors(path: Path) -> dict:
+    """The file's safetensors header. Raises InstallError if it has none."""
     with open(path, "rb") as f:
         head = f.read(8)
         if len(head) != 8:
@@ -210,6 +210,32 @@ def check_safetensors(path: Path) -> None:
             raise InstallError("the file is not a safetensors file") from None
     if not isinstance(header, dict):
         raise InstallError("the file is not a safetensors file")
+    return header
+
+
+#: Share of the reference model's tensors that a file must have, with the same shape,
+#: to count as the same model family. Fine-tunes and new versions keep the layout;
+#: another family (SDXL next to Anima, say) shares almost nothing.
+SAME_FAMILY = 0.9
+
+
+def _shapes(header: dict) -> dict[str, tuple]:
+    return {k: tuple(v.get("shape", ())) for k, v in header.items()
+            if k != "__metadata__" and isinstance(v, dict)}
+
+
+def check_same_family(candidate: dict, reference: dict, reference_name: str) -> None:
+    """Raise InstallError unless `candidate` has the reference model's tensor layout."""
+    ref = _shapes(reference)
+    if not ref:
+        return
+    new = _shapes(candidate)
+    matching = sum(1 for k, shape in ref.items() if new.get(k) == shape)
+    if matching / len(ref) < SAME_FAMILY:
+        raise InstallError(
+            f"this file is not the same kind of model as '{reference_name}': only "
+            f"{matching} of its {len(ref)} weights match. The workflow and the prompt "
+            "guide are made for that model, so this file would not work with them.")
 
 
 def _place(part: Path, dest: Path) -> None:
@@ -227,8 +253,12 @@ def _place(part: Path, dest: Path) -> None:
 
 
 def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
+            reference: Path | None = None,
             transport: httpx.BaseTransport | None = None) -> Installed:
-    """Download `url` into `folder`. Blocking; run it in a thread."""
+    """Download `url` into `folder`. Blocking; run it in a thread.
+
+    With `reference` (an installed file of the same kind, such as the package's default
+    model), the download must have that file's tensor layout, or it is discarded."""
     url, host = check_url(url)
     if name is not None:
         name = sanitize_name(name)
@@ -258,7 +288,9 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         part = folder / f".{name}.{uuid.uuid4().hex[:8]}.part"
         try:
             _fetch(client, probe, part)
-            check_safetensors(part)
+            header = check_safetensors(part)
+            if reference is not None and reference.is_file():
+                check_same_family(header, check_safetensors(reference), reference.name)
             _place(part, dest)
         finally:
             part.unlink(missing_ok=True)

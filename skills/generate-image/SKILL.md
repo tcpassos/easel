@@ -105,6 +105,26 @@ install it:
    name to get around it. On `not_applicable`, tell the user the reason: files must be
    installed on the ComfyUI machine itself.
 
+### Switching to another version of the image model
+
+When the user wants a different version or fine-tune of the active image model (by
+link, or a file already in `list_library`):
+
+1. **Only the same model family.** `get_guide` names the active model. A file from
+   another family (SDXL, Flux, Illustrious next to Anima, say) does not work with this
+   workflow and prompt guide; say so instead of trying. easel also checks the weights and
+   refuses such a file.
+2. **From a link:** confirm with the user as for a LoRA, then call `install_file` with
+   `kind` set to the model kind from `get_guide`. Report `checked_against`: when it says
+   "not checked", the file could not be compared, so say that too.
+3. **Make it the one in use:** call `use_file` with that kind and the file name, only when
+   the user wants it. From then on every render uses it, also in later conversations,
+   without passing it in `params`. `get_guide` shows the file in use.
+4. **Back to the default:** call `use_file` with the kind and no name.
+
+Steps and CFG may differ between versions; follow the guide's notes on model versions,
+and pass those in `params` only when the guide or the user says so.
+
 - Status `running`: call `get_generation` with the id until it is done.
 - Status `error` or `failed`: read the message. If changing your inputs can fix it,
   fix and retry once. If it is about ComfyUI, missing nodes or models, call

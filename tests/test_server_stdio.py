@@ -94,7 +94,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
         tools = {tool.name for tool in (await session.list_tools()).tools}
         assert tools == {"get_guide", "render", "get_generation", "check_environment",
                          "connect", "check_tags", "search_tags", "list_library",
-                         "list_generations", "install_file"}
+                         "list_generations", "install_file", "use_file"}
 
         checked = json.loads((await session.call_tool(
             "check_tags", {"tags": ["ikari shinji", "not a real tag xyz"]})).content[0].text)
