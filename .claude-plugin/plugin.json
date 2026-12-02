@@ -1,6 +1,6 @@
 {
   "name": "easel",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "Generate illustrations from a chat idea through your own ComfyUI: scene ideation, model-specific prompting, rendering and iteration.",
   "author": {
     "name": "Tiago Passos"
