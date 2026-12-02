@@ -299,3 +299,31 @@ def test_a_larger_variant_of_the_model_is_refused():
     deeper = {f"net.blocks.{i}.attn.weight": {"shape": [64, 64]} for i in range(28)}
     with pytest.raises(install.InstallError, match="larger variant"):
         install.check_same_family(deeper, ref, "ref")
+
+
+@pytest.mark.asyncio
+async def test_a_model_of_another_family_is_refused_before_it_is_downloaded(
+        with_default_model, monkeypatch):
+    monkeypatch.setattr(install, "MIN_RANGE", 1024)
+    body = _model(OTHER, payload=64 * 1024)
+    host = FakeHost(body, name="sdxl.safetensors")
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/sdxl.safetensors", kind="model"))
+    assert report["status"] == "refused" and DEFAULT_MODEL in report["error"]
+    (header_len,) = struct.unpack("<Q", body[:8])
+    ends = [int(r.headers["range"].split("-")[1]) for r in host.requests if "range" in r.headers]
+    assert max(ends) < 8 + header_len          # the header was read, the weights were not
+
+
+def test_a_civitai_page_link_with_a_version_becomes_its_download_link():
+    page = "https://civitai.com/models/2026594/miaomiao-realskin?modelVersionId=3415563"
+    assert install.resolve_page_link(page, "civitai.com") ==         "https://civitai.com/api/download/models/3415563"
+    direct = "https://civitai.com/api/download/models/3415563"
+    assert install.resolve_page_link(direct, "civitai.com") == direct
+    hf = "https://huggingface.co/u/models/resolve/main/a.safetensors"
+    assert install.resolve_page_link(hf, "huggingface.co") == hf
+    with pytest.raises(install.InstallError, match="several versions"):
+        install.resolve_page_link("https://civitai.com/models/2026594/miaomiao-realskin", "civitai.com")
+    with pytest.raises(install.InstallError, match="several versions"):
+        install.resolve_page_link("https://civitai.com/models/2026594", "civitai.com")

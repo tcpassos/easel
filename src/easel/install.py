@@ -6,6 +6,8 @@ Every rule lives here, not in the skill: the chat model may ignore a skill.
 - https only, and only from the hosts in `ALLOWED_HOSTS`;
 - only `.safetensors`, and the downloaded bytes must parse as a safetensors header;
 - a size cap, checked before any byte is written;
+- the header is read first, so a file of the wrong kind is refused without being
+  downloaded;
 - a sanitized file name, written straight into the kind's folder, never a path;
 - an existing file is never replaced;
 - tokens come from HF_TOKEN / CIVITAI_TOKEN in the environment, and are sent only to
@@ -24,7 +26,7 @@ import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 
@@ -41,6 +43,8 @@ MIN_RANGE = 8 << 20
 CHUNK = 1 << 20
 #: A safetensors header larger than this is not a model file.
 MAX_HEADER = 100 << 20
+#: Largest header read ahead of the download. A larger one is checked afterwards.
+PEEK_HEADER = 16 << 20
 _SAFE_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -73,6 +77,27 @@ def check_url(url: str) -> tuple[str, str]:
     if parts.port not in (None, 443):
         raise InstallError("the link may not name a port")
     return url, host
+
+
+_CIVITAI_PAGE = re.compile(r"/models/\d+(/[^/]*)?/?$")
+
+
+def resolve_page_link(url: str, host: str) -> str:
+    """The download link behind a Civitai model page link that names its version.
+
+    `civitai.com/models/<id>/<slug>?modelVersionId=<n>` is the page people copy from
+    the browser; the file is at `/api/download/models/<n>`. A page link without the
+    version is refused: a model has several versions, each a different file.
+    """
+    parts = urlsplit(url)
+    if host != "civitai.com" or not _CIVITAI_PAGE.match(parts.path):
+        return url
+    version = (parse_qs(parts.query).get("modelVersionId") or [""])[0]
+    if not version.isdigit():
+        raise InstallError(
+            "this is the page of a model, which can have several versions. Give the link "
+            "of one version (it has modelVersionId=...) or the file's download link")
+    return f"https://civitai.com/api/download/models/{version}"
 
 
 def sanitize_name(raw: str) -> str:
@@ -195,6 +220,42 @@ def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
         raise InstallError(f"incomplete: {pos - start} of {end - start + 1} bytes")
 
 
+def _peek_header(client: httpx.Client, probe: _Probe) -> dict | None:
+    """The safetensors header read from the host, before anything is downloaded.
+
+    None when it cannot be read this way (no byte ranges, or a very large header): the
+    file is then checked after the download, as before.
+    """
+    if not probe.ranges:
+        return None
+
+    def read(start: int, end: int) -> bytes | None:
+        r = client.get(probe.url, headers={**probe.headers, "Range": f"bytes={start}-{end}"})
+        return r.content if r.status_code == 206 and len(r.content) == end - start + 1 else None
+
+    try:
+        head = read(0, 7)
+        if head is None:
+            return None
+        (length,) = struct.unpack("<Q", head)
+        if length < 2 or 8 + length > probe.size:
+            raise InstallError("the file is not a safetensors file")
+        if length > PEEK_HEADER:
+            return None
+        raw = read(8, 8 + length - 1)
+    except httpx.HTTPError:
+        return None
+    if raw is None:
+        return None
+    try:
+        header = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise InstallError("the file is not a safetensors file") from None
+    if not isinstance(header, dict):
+        raise InstallError("the file is not a safetensors file")
+    return header
+
+
 def check_safetensors(path: Path) -> dict:
     """The file's safetensors header. Raises InstallError if it has none."""
     with open(path, "rb") as f:
@@ -253,9 +314,9 @@ def check_same_family(candidate: dict, reference: dict, reference_name: str) -> 
     if extra / len(ref) > 1 - SAME_FAMILY:
         raise InstallError(
             f"this file is a larger variant of '{reference_name}': it has that model's "
-            f"{len(ref)} weights and {extra} more (extra layers). The workflow loads "
-            f"'{reference_name}''s layout, so the extra layers would be dropped and the "
-            "images would come out as noise.")
+            f"{len(ref)} weights and {extra} more weights (extra blocks). The workflow "
+            f"loads the layout of '{reference_name}', so the extra blocks would be "
+            "dropped and the images would come out as noise.")
 
 
 def _place(part: Path, dest: Path) -> None:
@@ -280,6 +341,7 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
     With `reference` (an installed file of the same kind, such as the package's default
     model), the download must have that file's tensor layout, or it is discarded."""
     url, host = check_url(url)
+    url = resolve_page_link(url, host)
     if name is not None:
         name = sanitize_name(name)
     else:
@@ -304,13 +366,19 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         dest = folder / name
         if dest.exists():
             raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
+        family = (check_safetensors(reference)
+                  if reference is not None and reference.is_file() else None)
+        # Read the header first: a file of the wrong kind costs a second, not a download.
+        ahead = _peek_header(client, probe)
+        if ahead is not None and family is not None:
+            check_same_family(ahead, family, reference.name)
         folder.mkdir(parents=True, exist_ok=True)
         part = folder / f".{name}.{uuid.uuid4().hex[:8]}.part"
         try:
             _fetch(client, probe, part)
             header = check_safetensors(part)
-            if reference is not None and reference.is_file():
-                check_same_family(header, check_safetensors(reference), reference.name)
+            if family is not None:
+                check_same_family(header, family, reference.name)
             _place(part, dest)
         finally:
             part.unlink(missing_ok=True)

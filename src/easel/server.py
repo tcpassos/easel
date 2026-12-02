@@ -422,7 +422,8 @@ def _install_unavailable() -> str | None:
 async def install_file(url: str, kind: str = "lora", name: str | None = None) -> str:
     """Download a model file by link into ComfyUI's folder for one library kind.
 
-    Only after the user has confirmed this exact link. A LoRA works only with the image
+    Only for a link the user gave and asked to install, or picked from a list you
+    showed them. A LoRA works only with the image
     model it was trained for: check that it was made for the active model in
     `get_guide`. For the model kind (another version or fine-tune of the active image
     model), the download must have the default model's weight layout, or it is
@@ -432,7 +433,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
     `list_library` shows the file.
 
     Args:
-        url: The file's download link (huggingface.co `.../resolve/...` or civitai.com).
+        url: The file's link: huggingface.co `.../resolve/...`, a civitai.com download
+            link, or a civitai.com model page link that has `modelVersionId`.
         kind: A library kind from get_guide, such as `lora` or `model`.
         name: File name to save as, ending in .safetensors. Omit to use the link's name.
     """

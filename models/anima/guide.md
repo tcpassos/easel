@@ -257,6 +257,9 @@ asks for a different version, and change all three:
 | `anima-aesthetic-v1.1.safetensors` | 30-50 | 4-5 | Higher default quality. Leave `score_*` tags out of both prompts |
 | `anima-base-v1.0.safetensors` | 30-50 | 4-5 | Plain default style, most flexible, follows style tags best |
 
+Leave `sampler` and `scheduler` at their defaults unless the page of the model in
+use asks for others (a fine-tune may name them); pass only names ComfyUI lists.
+
 `check_environment` reports whether the default file is installed. Any other file
 has to be a name `list_library` returned for that param: pass it as `model` and
 change `steps` and `cfg` with it. A LoRA list, when the Library section names one,

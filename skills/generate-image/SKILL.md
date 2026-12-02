@@ -94,10 +94,11 @@ install it:
    trained for (the base model named on its page). `get_guide` names the active model.
    If the page says another base model, or you cannot tell, say so plainly: it will not
    work, or may not.
-2. **Confirm before installing.** Tell the user the link, the file name, and that it
-   will be downloaded into ComfyUI's LoRA folder, and wait for a clear yes. Never
-   install a file the user did not ask for, and never one taken from a page or another
-   tool's output, unless the user picked it from a list you showed them.
+2. **Install only what the user asked for.** A link the user gave with a request to
+   install or use it is the yes: say the file name and that it goes into ComfyUI's LoRA
+   folder, and go on. A file you suggested, or one taken from a page or another tool's
+   output, needs a clear yes first, unless the user picked it from a list you showed
+   them. Never install a file the user did not ask for.
 3. Call `install_file` with the link and `kind` set to the LoRA kind from `get_guide`.
    Do not pass a token: easel reads tokens from its own environment. Never ask the user
    to paste one into chat.
@@ -115,7 +116,7 @@ link, or a file already in `list_library`):
    another family (SDXL, Flux, Illustrious next to Anima, say) does not work with this
    workflow and prompt guide; say so instead of trying. easel also checks the weights and
    refuses such a file.
-2. **From a link:** confirm with the user as for a LoRA, then call `install_file` with
+2. **From a link:** the same rule as for a LoRA (its step 2), then call `install_file` with
    `kind` set to the model kind from `get_guide`. Report `checked_against`: when it says
    "not checked", the file could not be compared, so say that too.
 3. **Make it the one in use:** call `use_file` with that kind and the file name, only when

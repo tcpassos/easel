@@ -45,6 +45,9 @@ operations:
       sampler:
         slot: "7.sampler_name"
         default: er_sde
+      scheduler:
+        slot: "7.scheduler"
+        default: simple
     sizes:                        # first entry is the default
       retrato: [896, 1152]
       paisagem: [1152, 896]
