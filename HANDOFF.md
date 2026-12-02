@@ -42,7 +42,7 @@ a fonte das regras de pose e de roupa.
 ### Estrutura do easel
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.1)
 .mcp.json                                      registra o easel e o mcp-danbooru para o plugin
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
