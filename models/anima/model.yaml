@@ -70,3 +70,18 @@ library:
       into:
         class_type: KSampler
         input: model
+
+# Starter prompts for a chat's empty screen.
+suggestions:
+  - title: Draw a character
+    detail: from an anime or a game
+    prompt: Draw Hatsune Miku at a summer festival at night, holding a paper lantern.
+  - title: Describe a scene
+    detail: and let the chat pick the tags
+    prompt: A girl reading in a cozy library on a rainy afternoon, warm light, seen from the side.
+  - title: Try three styles
+    detail: of the same idea
+    prompt: "Make three versions of a fox spirit in a bamboo forest: soft watercolor, bold flat colors, and dark and moody."
+  - title: See what is installed
+    detail: image models and LoRAs on this machine
+    prompt: Which image models and LoRAs are installed here?

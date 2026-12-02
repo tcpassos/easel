@@ -122,6 +122,14 @@ class Requirements(BaseModel):
     comfyforge_config: str | None = None
 
 
+class Suggestion(BaseModel):
+    """One starter prompt a chat can offer on an empty conversation."""
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1)
+    detail: str = ""
+    prompt: str = Field(min_length=1)
+
+
 class ModelPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -143,6 +151,9 @@ class ModelPackage(BaseModel):
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
     library: dict[str, LibraryEntry] = Field(default_factory=dict)
+    #: Starter prompts that suit this model, for a chat's empty screen. A chat front
+    #: end reads them from model.yaml; easel itself does not use them.
+    suggestions: list[Suggestion] = Field(default_factory=list)
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
