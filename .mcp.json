@@ -9,7 +9,7 @@
     },
     "danbooru": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@tag-tools", "mcp-danbooru"]
+      "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@master", "mcp-danbooru"]
     }
   }
 }
