@@ -92,16 +92,10 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
         await session.initialize()
 
         tools = {tool.name for tool in (await session.list_tools()).tools}
+        # The tag tools moved to the mcp-danbooru server.
         assert tools == {"get_guide", "render", "get_generation", "check_environment",
-                         "connect", "check_tags", "search_tags", "list_library",
-                         "list_generations", "install_file", "use_file"}
-
-        checked = json.loads((await session.call_tool(
-            "check_tags", {"tags": ["ikari shinji", "not a real tag xyz"]})).content[0].text)
-        assert [r["status"] for r in checked["results"]] == ["ok", "not_found"]
-        found = json.loads((await session.call_tool(
-            "search_tags", {"query": "hug behind"})).content[0].text)
-        assert found["results"][0]["tag"] == "hug from behind"
+                         "connect", "list_library", "list_generations", "install_file",
+                         "use_file"}
 
         before = json.loads((await session.call_tool("check_environment", {})).content[0].text)
         assert before["comfyui_url_source"] == "default" and before["comfyui"].startswith("error")
@@ -119,7 +113,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
 
         guide = (await session.call_tool("get_guide", {})).content[0].text
         assert "# Model: anima" in guide and "## Sizes for `render`" in guide
-        assert "check_tags" in guide and "danbooru" in guide
+        assert "check_tags" in guide and "mcp-danbooru" in guide
 
         result = await session.call_tool("render", {
             "prompt": "masterpiece, 1girl", "negative_prompt": "blurry", "seed": 99,

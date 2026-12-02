@@ -55,10 +55,11 @@ Rules for the sheet:
 - **Decide left and right** whenever there is more than one character. Leaving it
   open is the most common cause of merged or swapped figures.
 - **Known characters keep their canon look.** Before writing the sheet, look the
-  characters up as the guide says (for a tag-based model, pass their tags to
-  `check_tags`). When that returns what the character looks like, take appearance and
-  outfit from there. When it does not, use only traits you are certain of, and tell
-  the user if you are unsure about a character.
+  characters up as the guide says (for a tag-based model, with the mcp-danbooru tools:
+  `get_character_appearance` and `get_character_outfit`). When that returns what the
+  character looks like, take appearance and outfit from there. When it does not, or
+  those tools are not available, use only traits you are certain of, and tell the user
+  if you are unsure about a character.
 - **Something should be happening.** Prefer an action to a pose.
 
 Show the sheet to the user only when you had to choose a concept for them in step 2,
@@ -68,7 +69,7 @@ or when they ask. Otherwise keep going.
 
 Translate the sheet into a prompt by following the guide from step 1 exactly. When
 the guide tells you to verify tags and the tag tools apply to this model, do it in one
-`check_tags` call before rendering, and fix what it reports.
+`check_tags` call (from mcp-danbooru) before rendering, and fix what it reports.
 
 Do not show the prompt unless the user asks for it. They are talking about a picture,
 not about tags.

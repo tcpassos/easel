@@ -125,8 +125,9 @@ class ModelPackage(BaseModel):
     name: str
     #: Whether the model takes a negative prompt (requires a `negative` slot).
     negative: bool = False
-    #: Name of the tag vocabulary this model was trained on (a folder under
-    #: `vocabularies/`). Omit it for a model prompted in plain language only.
+    #: Name of the tag vocabulary this model was trained on (`danbooru`). Its tag
+    #: tools are served by the mcp-danbooru server, not by easel. Omit it for a model
+    #: prompted in plain language only.
     vocabulary: str | None = None
     operations: dict[str, Operation]
     requirements: Requirements | None = None

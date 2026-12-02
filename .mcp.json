@@ -6,6 +6,10 @@
       "env": {
         "EASEL_DATA_DIR": "${CLAUDE_PLUGIN_DATA}"
       }
+    },
+    "danbooru": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@tag-tools", "mcp-danbooru"]
     }
   }
 }

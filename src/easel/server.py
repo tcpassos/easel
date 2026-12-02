@@ -16,7 +16,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from easel import choices, connection, images, vocab
+from easel import choices, connection, images
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
@@ -30,9 +30,9 @@ logger = logging.getLogger("easel.server")
 INSTRUCTIONS = """\
 Generates images with the user's own ComfyUI. Call `get_guide` first, once per
 conversation: it returns how to write a prompt for the active image model and which
-sizes and params `render` accepts. For a model that uses tags, `check_tags` verifies
-the character, series, pose and clothing tags you plan to use and `search_tags` finds
-the tag for an idea. Then `render`. `list_library` names the model files and LoRAs ComfyUI actually has;
+sizes and params `render` accepts. For a model that uses tags, the tag tools (checking
+tags, finding a tag for an idea, looking up a character) come from a separate server,
+mcp-danbooru, as `get_guide` says. Then `render`. `list_library` names the model files and LoRAs ComfyUI actually has;
 pass one of those names in `params`, and do not invent a filename. `install_file` downloads
 a LoRA or a model version by link, only after the user confirms it; `use_file` makes a
 model file the one every later render uses. `list_generations`
@@ -174,10 +174,15 @@ def get_guide() -> str:
               for name, spec in op.params.items()] or ["- none"]
     lines += _library_lines(pkg)
     if pkg.vocabulary:
-        lines += ["", f"## Tags (`{pkg.vocabulary}` vocabulary)",
+        lines += ["", f"## Tags (`{pkg.vocabulary}`)",
+                  "The tag tools come from the mcp-danbooru server, not from easel:",
                   "- `check_tags`: verify character, series, pose and clothing tags first.",
-                  "- `search_tags`: find the tag for an idea. Kinds: "
-                  + ", ".join(f"`{k}`" for k in _search_kinds(pkg.vocabulary)) + "."]
+                  "- `search_tags` (by words in the tag) and `suggest_tags` (by meaning): "
+                  "find the tag for an idea.",
+                  "- `get_character_tags`, `get_character_appearance`, "
+                  "`get_character_outfit`: how a known character looks.",
+                  "If those tools are not available, write the tags you are sure of and say "
+                  "the rest in plain language."]
     lines += ["", "---", "", pkg.guide, ""]
     return "\n".join(lines)
 
@@ -271,9 +276,7 @@ async def check_environment(wait_seconds: int = 0) -> str:
             needs["comfyforge_config"] = str(pkg.root / pkg.requirements.comfyforge_config)
         report["requirements"] = needs
     if pkg.vocabulary:
-        vocabulary = _vocabulary()
-        report["vocabulary"] = (f"error: {vocabulary}" if isinstance(vocabulary, str)
-                                else f"{vocabulary.name}: {len(vocabulary.tags)} tags")
+        report["vocabulary"] = f"{pkg.vocabulary} (tag tools served by mcp-danbooru)"
     deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
     while True:
         try:
@@ -554,91 +557,8 @@ def list_generations(query: str | None = None, limit: int = 20) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
-def _search_kinds(name: str) -> list[str]:
-    try:
-        return vocab.load(settings().vocab_dir, name).filters()
-    except vocab.VocabularyError:
-        return []
-
-
-def _vocabulary() -> vocab.Vocabulary | str:
-    """The active model's tag vocabulary, or the reason the tag tools do not apply."""
-    try:
-        pkg = package()
-    except PackageError as exc:
-        return str(exc)
-    if not pkg.vocabulary:
-        return (f"model '{pkg.name}' is prompted in plain language and has no tag "
-                "vocabulary; describe things in sentences instead")
-    try:
-        return vocab.load(settings().vocab_dir, pkg.vocabulary)
-    except vocab.VocabularyError as exc:
-        return str(exc)
-
-
 def _not_applicable(reason: str) -> str:
     return json.dumps({"status": "not_applicable", "reason": reason}, ensure_ascii=False, indent=2)
-
-
-@mcp.tool()
-def check_tags(tags: list[str]) -> str:
-    """Check tags against what the active image model knows, before using them.
-
-    Check the tags that carry meaning: character names, series, poses, interactions,
-    clothing, setting. Skip quality and rating tags; they come from the guide.
-
-    Each result has a `status`:
-      ok           a real tag. `posts` says how common it is: under about 500 the model
-                   knows it weakly, so also say the same thing in a sentence. For a
-                   character it may carry `character`: the series, and the appearance
-                   and usual outfit seen in most pictures of them, to describe them from
-      alias        not the canonical spelling; write the tag in `use` instead
-      not_found    not a tag the model learned. Pick one of `suggestions`, or drop the
-                   tag and describe it in the character's sentence
-      not_checked  a kind of tag the index does not cover (quality, rating, artist)
-
-    Args:
-        tags: The tags to check, with or without underscores or weight syntax.
-    """
-    vocabulary = _vocabulary()
-    if isinstance(vocabulary, str):
-        return _not_applicable(vocabulary)
-    results = [vocabulary.check(tag) for tag in tags[:60]]
-    counts: dict[str, int] = {}
-    for result in results:
-        counts[result["status"]] = counts.get(result["status"], 0) + 1
-    return json.dumps({"vocabulary": vocabulary.name, "summary": counts, "results": results},
-                      ensure_ascii=False, indent=2)
-
-
-@mcp.tool()
-def search_tags(query: str, kind: str | None = None, limit: int = 10) -> str:
-    """Find the tags the active image model knows for an idea, most common first.
-
-    Search with one to three plain words ("hug behind", "umbrella", "sailor"), not a
-    sentence. A common tag is one the model draws reliably.
-
-    Args:
-        query: Words the tag should contain.
-        kind: Narrow the results to one kind of tag. `get_guide` lists the kinds this
-            model's vocabulary offers. Omit to search everything.
-        limit: How many results, up to 30.
-    """
-    vocabulary = _vocabulary()
-    if isinstance(vocabulary, str):
-        return _not_applicable(vocabulary)
-    wanted = (kind or "").strip().lower() or None
-    if wanted and wanted not in vocabulary.filters():
-        return _fail(ValueError(
-            f"unknown kind '{kind}'. Use one of: {', '.join(vocabulary.filters())}"))[0]
-    hits = vocabulary.search(query, kind=wanted, limit=limit)
-    report: dict[str, Any] = {"vocabulary": vocabulary.name, "query": query, "results": hits}
-    if wanted:
-        report["kind"] = wanted
-    if not hits:
-        report["next"] = ("No tag matches. Try fewer or different words, or describe it "
-                          "in a sentence instead of a tag.")
-    return json.dumps(report, ensure_ascii=False, indent=2)
 
 
 def _auth_state(url: str) -> str:

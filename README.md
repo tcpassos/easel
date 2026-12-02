@@ -19,7 +19,7 @@ skill has not yet been exercised end to end by an agent.
 | Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
 | Server | `src/easel/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
-| Vocabulary | `vocabularies/<name>/` | The tags a tag-trained model knows, with post counts and aliases. A package names the one it uses; a prose-only model names none. |
+| Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to easel: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
 
 Supporting another image model means adding a folder under `models/`. No server code
 changes.
@@ -33,8 +33,6 @@ changes.
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
-| `check_tags` | Verify tags against the vocabulary the model was trained on; suggests the nearest real tags. For a known character, also returns series, appearance and usual outfit |
-| `search_tags` | Find the tag for an idea, optionally narrowed by kind (character, pose, garment, ...) |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
 | `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
@@ -71,7 +69,6 @@ All through environment variables.
 | `EASEL_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
 | `EASEL_MODEL` | `anima` | Which folder under `models/` is active |
 | `EASEL_MODELS_DIR` | `<repo>/models` | Where model packages live |
-| `EASEL_VOCAB_DIR` | `<repo>/vocabularies` | Where tag vocabularies live |
 | `EASEL_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
 | `EASEL_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
 | `EASEL_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
@@ -150,25 +147,12 @@ node, or an empty guide stops the server with a message naming the problem.
 To use your own workflow, replace `generate.json`, point the slots at the nodes that
 hold each literal value, and run `check_environment`.
 
-## Rebuilding the Danbooru vocabulary
+## Tags: the mcp-danbooru server
 
-The data in `vocabularies/danbooru/` is generated and committed. Two scripts rebuild
-parts of it from the public Danbooru API, one request per second:
-
-```bash
-uv run python scripts/build_taxonomy.py --discover   # show wiki pages and subsections
-uv run python scripts/build_taxonomy.py              # taxonomy.json: the kind of each tag
-# characters.json, from a local copy of the CC0 dataset isek-ai/danbooru-tags-2024 (sfw files)
-uv run --with duckdb python scripts/build_characters.py --dump data/datasets/danbooru-tags-2024-sfw
-# ... or from the API, for characters newer than the dataset
-uv run python scripts/build_characters.py --top 500 --resume
-```
-
-`taxonomy.json` maps (wiki page, subsection) to a kind, and flags tags that appear on
-the sexual wiki pages as `explicit` instead of giving them a kind of their own.
-
-`characters.json` holds, per character, the appearance and clothing tags shared by
-most of their pictures (all of them when built from the dataset, the 100 most recent
-when built from the API). The sample is restricted to pictures of the
-character alone and rated general, and only tags classed as appearance or ordinary
-clothing are kept. Read the diff before committing a rebuild.
+easel renders; it does not know any tag. For a tag-trained model such as Anima, the
+plugin also registers [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters)
+(`.mcp.json`, server `danbooru`), which serves `check_tags`, `search_tags`,
+`suggest_tags`, the character lookups and related tags. Its character descriptions are
+filtered to appearance and ordinary clothing. The model guide and the generate-image
+skill name those tools; without that server the agent writes the tags it is sure of
+and says the rest in plain language.

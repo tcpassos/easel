@@ -25,8 +25,9 @@ a fonte das regras de pose e de roupa.
 - Desenho enxuto: uma regra mora no texto do guia; só vira código se o agente errar
   nela na prática. Não há montador de prompt em código.
 - Poucas ferramentas, porque cada uma ocupa contexto do agente.
-- Outro modelo de imagem é outra pasta em `models/`; outro conjunto de tags é outra
-  pasta em `vocabularies/`. Nenhuma ferramenta tem nome de modelo.
+- Outro modelo de imagem é outra pasta em `models/`. As tags do Danbooru ficam num
+  servidor à parte, o `mcp-danbooru-characters`, registrado pelo plugin ao lado do
+  easel. Nenhuma ferramenta do easel tem nome de modelo nem conhece tags.
 - Inpainting, ControlNet e upscale ficam para plugins de terceiros.
 
 ## 2. Onde está cada coisa
@@ -42,14 +43,12 @@ a fonte das regras de pose e de roupa.
 
 ```
 .claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.1.6)
-.mcp.json                                      registra o servidor para o plugin
+.mcp.json                                      registra o easel e o mcp-danbooru para o plugin
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
-vocabularies/danbooru/                         tags.json, taxonomy.json, characters.json, info.json
-src/easel/                                     server.py, settings.py, modelpkg.py, vocab.py, connection.py
+src/easel/                                     server.py, settings.py, modelpkg.py, connection.py, install.py, choices.py
 src/easel/render/                              slots.py, client.py, generate.py
-scripts/                                       build_taxonomy.py, build_characters.py
 tests/                                         110 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
@@ -59,8 +58,6 @@ data/                                          ignorado pelo git (imagens, datas
 | Ferramenta | Para quê |
 |---|---|
 | `get_guide` | Ponto de partida: guia do modelo, tamanhos, parâmetros, tipos de tag |
-| `check_tags` | Confere tags; para personagem conhecido devolve série, aparência e roupa usual |
-| `search_tags` | Acha a tag para uma ideia, com filtro por tipo |
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Aceita `wait_seconds` |
@@ -70,7 +67,7 @@ data/                                          ignorado pelo git (imagens, datas
 
 `EASEL_COMFYUI_URL` (padrão `http://127.0.0.1:8188`), `EASEL_COMFYUI_AUTH` (valor do
 cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
-`EASEL_MODEL` (padrão `anima`), `EASEL_MODELS_DIR`, `EASEL_VOCAB_DIR`, `EASEL_DATA_DIR`,
+`EASEL_MODEL` (padrão `anima`), `EASEL_MODELS_DIR`, `EASEL_DATA_DIR`,
 `EASEL_RENDER_WAIT` (padrão 100 segundos).
 
 ## 3. Para continuar em outra máquina
@@ -210,10 +207,12 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 3. **Autenticação no pod.** O easel já envia a credencial; falta o nginx da imagem
    exigi-la e a skill configurá-la. Hoje a porta do ComfyUI fica pública enquanto o pod
    está ligado.
-4. **Personagens "guarda-chuva"** (por exemplo `tamamo (fate)`): ficam sem ficha porque
-   sempre aparecem com uma tag de variante que não chega a 60% dos posts.
-5. **Personagens de 2025** fora dos 601 já consultados: rodar
-   `scripts/build_characters.py --top N --resume`.
+4. **Personagens:** agora vêm do `mcp-danbooru-characters` (dataset
+   `Sn0w123/booru-characters`, ~21 mil, com variantes), filtrados para aparência e
+   roupa comum. As fichas próprias do easel (`characters.json`) e o
+   `build_characters.py` foram retirados.
+5. **Conferir a licença** do dataset `Sn0w123/booru-characters` antes de publicar a
+   imagem `easel-stack` com o mcp-danbooru dentro.
 6. **`.gitattributes` com LF** no easel, para não repetir o problema do Docker.
 7. **Listar gerações antigas**: hoje só dá para reabrir uma geração sabendo o id.
 8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
@@ -241,10 +240,10 @@ ficar fácil de localizar, estes são todos os pontos, com o que cada um faz:
 | Onde | O que faz |
 |---|---|
 | `models/anima/guide.md`, início e item 2 do bloco 1 | O guia declara cobrir só imagens `safe` e `sensitive`. É texto |
-| `vocabularies/danbooru/info.json`, campo `search_kinds` | Não oferece `act` e `exposure` como filtros do `search_tags`. As tags continuam no índice e são validadas pelo `check_tags` |
-| `vocabularies/danbooru/taxonomy.json`, campo `explicit` | Marca as tags listadas nas páginas sexuais da wiki. Sozinho não filtra nada; é usado pelo item abaixo |
-| `scripts/build_characters.py` | Fichas de personagem só a partir de posts `solo` e de classificação geral (`rating = 'g'` no dataset, `rating:general` na API), e só com tags de aparência ou de roupa comum, nunca uma marcada `explicit` |
-| `tests/test_lexicon.py` | Testes que fixam os tipos públicos e a lista permitida das fichas |
+| `mcp-danbooru-characters`: `data/vocabulary/danbooru/info.json`, campo `search_kinds` | Não oferece `act` e `exposure` como filtros do `search_tags`. As tags continuam no índice e são validadas pelo `check_tags` |
+| `mcp-danbooru-characters`: `data/vocabulary/danbooru/taxonomy.json`, campo `explicit` | Marca as tags listadas nas páginas sexuais da wiki. É usado pelo item abaixo |
+| `mcp-danbooru-characters`: `src/mcp_danbooru/character_filter.py` | Descrições de personagem só com aparência e roupa comum: nada marcado `explicit` ou de exposição, nenhuma palavra reveladora ou de corpo. Desligável por `DANBOORU_CHARACTER_FILTER=off` |
+| `mcp-danbooru-characters`: `tests/test_character_filter.py` | Testes que fixam a lista permitida das descrições |
 | Não migrado do `anima-orchestrator` | A parte de atos do `config/reference/pose_vocab.md`, o `config/reference/position_lexicon.yaml` e as regras de exposição do `dialects/anima.py` |
 
 O que **não** tem filtro: o `render` envia qualquer prompt que receber; o índice e a

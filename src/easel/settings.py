@@ -30,7 +30,6 @@ class PluginSettings:
     #: internet (a cloud pod), which must sit behind a proxy that checks it.
     comfyui_auth: str
     models_dir: Path
-    vocab_dir: Path
     data_dir: Path
     model: str
     #: Seconds one tool call waits for a render before handing back a "running" generation.
@@ -66,7 +65,6 @@ def load_settings() -> PluginSettings:
         comfyui_url=os.environ.get("EASEL_COMFYUI_URL", "http://127.0.0.1:8188").strip(),
         comfyui_auth=os.environ.get("EASEL_COMFYUI_AUTH", "").strip(),
         models_dir=_path("EASEL_MODELS_DIR", PROJECT_ROOT / "models"),
-        vocab_dir=_path("EASEL_VOCAB_DIR", PROJECT_ROOT / "vocabularies"),
         data_dir=_path("EASEL_DATA_DIR", PROJECT_ROOT / "data"),
         model=os.environ.get("EASEL_MODEL", "anima").strip(),
         render_wait=float(os.environ.get("EASEL_RENDER_WAIT", "100")),

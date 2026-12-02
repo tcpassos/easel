@@ -31,8 +31,8 @@ One line, in this order:
 4. each character's identity tag: the name the series uses, lowercase, family name
    first where the series does (`ikari shinji`), with the series in brackets only when
    the name alone is ambiguous (`fern (sousou no frieren)`). Confirm it with
-   `check_tags`, or find it with `search_tags` and kind `character`. For many
-   characters `check_tags` also returns a `character` entry; see "Known characters".
+   `check_tags`, or find it with `search_characters` (both from mcp-danbooru). For a
+   known character, `get_character_tags` returns how they look; see "Known characters".
 5. the series name, once, lowercase with spaces
 6. at most one pose or interaction tag: the one the image is about (`holding hands`,
    `hug from behind`, `eating`). It may be something only one character does; the
@@ -124,19 +124,20 @@ once from each side, consistently. Never leave the direction to be inferred.
 
 ## Known characters
 
-When `check_tags` returns a `character` entry for a character tag, describe them from
-it rather than from memory:
+Look a character up with `get_character_appearance` and `get_character_outfit` (or
+`get_character_tags` for both), from mcp-danbooru, and describe them from it rather
+than from memory:
 
-- `series` and `count` go in block 1 (the series tag, and `1girl` / `1boy` / `1other`).
-- `appearance` holds the traits most pictures of the character share. Turn them into
+- `franchise_tag` and the count tag (`1girl` / `1boy` / `1other`) go in block 1.
+- `appearance_tags` hold the traits most pictures of the character share. Turn them into
   the "with ..." part of the character's sentence: `white hair`, `long hair`,
   `twintails`, `green eyes`, `pointy ears` becomes "an elf with long white hair in
   twintails, green eyes and pointy ears".
-- `outfit` is what they are usually drawn wearing, most common first. It is a tally,
+- `outfit_tags` are what they are usually drawn wearing, most common first. It is a tally,
   not one outfit: pick the pieces that go together for the "wearing ..." part, and
   what the user asked for always wins over it.
 
-No `character` entry means there is no data for that character. Use only traits you
+No result means there is no data for that character. Use only traits you
 are certain of, and tell the user when you are not sure.
 
 ## Mecha, creatures and objects
@@ -211,7 +212,7 @@ Use `nsfw` or `explicit` in block 1 when that is the picture. Find the act with 
 - The one scene-wide act is the pose tag in block 1 (`cunnilingus`, `fingering`). It names what the image is about.
 - Exposure and what someone wears belong in that character's sentence, not in block 1. A loose `nude` or `topless` in block 1 lands on the wrong person.
 - Name the body part a mouth or a hand touches, in the doer's sentence and in the receiver's. "Her mouth against her" lands on the chest. "Her mouth between the thighs" says where. A tag such as `cunnilingus` or `fingering` does not choose the spot when two people are in the frame.
-- A character entry from `check_tags` describes usual appearance and ordinary clothes. It does not list sexual clothing or acts. Take those from the request and from `search_tags`.
+- A character lookup from mcp-danbooru describes usual appearance and ordinary clothes. It does not list sexual clothing or acts. Take those from the request and from `search_tags`.
 - When the scene leaves a region bare, leave out every garment that covers it. A bare chest drops the shirt, the dress and any other top. Bare hips drop the skirt, the trousers and the underwear. A garment that covers the whole body drops for either. Hair ornaments, earrings and anything else that covers nothing stay.
 
 A popular name is often not the tag. Match the phrase below, put its tag in block 1 as the one pose tag, and copy the geometry into the sentences. Say which character is which. A bare "amazon" or "lotus" is not enough: those words also mean the forest and the flower.
