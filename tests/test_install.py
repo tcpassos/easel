@@ -1,0 +1,200 @@
+"""install_file: the rules hold in code, and a download lands where list_library sees it."""
+from __future__ import annotations
+
+import json
+import struct
+
+import httpx
+import pytest
+
+from easel import install, server
+
+
+def _safetensors(payload: int) -> bytes:
+    header = json.dumps({"__metadata__": {"format": "pt"}}).encode()
+    return struct.pack("<Q", len(header)) + header + bytes(range(256)) * (payload // 256)
+
+
+class FakeHost:
+    """Answers like huggingface.co: a redirect to storage that serves byte ranges."""
+
+    def __init__(self, body: bytes, *, name="style.safetensors"):
+        self.body = body
+        self.name = name
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.host == "huggingface.co":
+            return httpx.Response(302, headers={
+                "location": f"https://cdn-lfs.hf.co/blob?file={self.name}"})
+        assert request.url.host == "cdn-lfs.hf.co"
+        rng = request.headers.get("range")
+        if not rng:
+            return httpx.Response(200, content=self.body)
+        start, end = (int(x) for x in rng.removeprefix("bytes=").split("-"))
+        end = min(end, len(self.body) - 1)
+        return httpx.Response(206, content=self.body[start:end + 1], headers={
+            "content-range": f"bytes {start}-{end}/{len(self.body)}"})
+
+
+@pytest.fixture
+def shared(monkeypatch, tmp_path):
+    """easel with ComfyUI's models folder on the same disk, and a fake ComfyUI."""
+    models = tmp_path / "comfy-models"
+    (models / "loras").mkdir(parents=True)
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_package", None)
+
+    class Client:
+        async def model_files(self, folder):
+            return sorted(p.name for p in (models / folder).iterdir()
+                          if p.suffix == ".safetensors")
+
+    monkeypatch.setattr(server, "_client", lambda: Client())
+    return models
+
+
+def _use(monkeypatch, host: FakeHost):
+    real = install.install
+    monkeypatch.setattr(install, "install",
+                        lambda *a, **kw: real(*a, transport=httpx.MockTransport(host), **kw))
+    monkeypatch.setattr(server.install_mod, "install", install.install)
+
+
+@pytest.mark.asyncio
+async def test_a_download_lands_in_the_kind_folder_and_is_listed(shared, monkeypatch):
+    monkeypatch.setattr(install, "MIN_RANGE", 1024)   # force several parallel ranges
+    monkeypatch.setenv("HF_TOKEN", "hf_secret")
+    body = _safetensors(64 * 1024)
+    host = FakeHost(body)
+    _use(monkeypatch, host)
+
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/My%20Style.safetensors"))
+    assert report["status"] == "installed", report
+    assert report["file"] == "My_Style.safetensors" and report["listed"] is True
+    assert (shared / "loras" / "My_Style.safetensors").read_bytes() == body
+    assert not [p for p in (shared / "loras").iterdir() if p.name.endswith(".part")]
+
+    ranged = [r for r in host.requests if r.url.host == "cdn-lfs.hf.co"]
+    assert len(ranged) > 2
+    assert all("authorization" not in r.headers for r in ranged)
+    assert host.requests[0].headers["authorization"] == "Bearer hf_secret"
+
+    listed = json.loads(await server.list_library("lora"))
+    assert "My_Style.safetensors" in listed["files"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", [
+    "https://example.com/a.safetensors",
+    "https://huggingface.co.evil.com/a.safetensors",
+    "http://huggingface.co/a.safetensors",
+    "https://user:pw@civitai.com/a.safetensors",
+])
+async def test_a_host_outside_the_list_is_refused(shared, monkeypatch, url):
+    host = FakeHost(_safetensors(1024))
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(url))
+    assert report["status"] == "refused"
+    assert host.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url, name", [
+    ("https://huggingface.co/u/r/resolve/main/model.ckpt", None),
+    ("https://huggingface.co/u/r/resolve/main/a.safetensors", "evil.pt"),
+])
+async def test_an_extension_other_than_safetensors_is_refused(shared, monkeypatch, url, name):
+    host = FakeHost(_safetensors(1024), name="model.ckpt")
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(url, name=name))
+    assert report["status"] == "refused" and ".safetensors" in report["error"]
+    assert list((shared / "loras").iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_an_existing_file_is_never_replaced(shared, monkeypatch):
+    existing = shared / "loras" / "style.safetensors"
+    existing.write_bytes(b"keep me")
+    host = FakeHost(_safetensors(1024))
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+    assert report["status"] == "refused" and "already exists" in report["error"]
+    assert existing.read_bytes() == b"keep me"
+    assert host.requests == []
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_is_not_safetensors_is_discarded(shared, monkeypatch):
+    host = FakeHost(b"<html>login</html>" * 10)
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+    assert report["status"] == "refused" and "not a safetensors" in report["error"]
+    assert list((shared / "loras").iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_a_file_over_the_limit_is_refused_before_download(shared, monkeypatch):
+    monkeypatch.setenv("EASEL_INSTALL_MAX_MB", "1")
+    monkeypatch.setattr(server, "_settings", None)
+    host = FakeHost(_safetensors(2 * 2**20))
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+    assert report["status"] == "refused" and "limit" in report["error"]
+    assert len(host.requests) == 2      # the redirect and the one-byte probe
+    assert list((shared / "loras").iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_without_a_shared_disk_the_tool_says_why(monkeypatch, tmp_path):
+    monkeypatch.delenv("EASEL_COMFYUI_MODELS_DIR", raising=False)
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+    assert report["status"] == "not_applicable"
+    assert "EASEL_COMFYUI_MODELS_DIR" in report["reason"]
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_kind_is_an_error(shared):
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors", kind="checkpoint"))
+    assert report["status"] == "error" and "lora" in report["error"]
+
+
+def test_names_are_sanitized():
+    assert install.sanitize_name("../../etc/x y!.safetensors") == "x_y.safetensors"
+    assert install.sanitize_name("a\\b\\c.SAFETENSORS") == "c.safetensors"
+    with pytest.raises(install.InstallError):
+        install.sanitize_name("...safetensors")
+
+
+def test_civitai_name_comes_from_content_disposition(tmp_path):
+    body = _safetensors(1024)
+
+    def handler(request):
+        return httpx.Response(206 if "range" in request.headers else 200,
+                              content=body[:1] if request.headers.get("range") == "bytes=0-0"
+                              else body, headers={
+                                  "content-range": f"bytes 0-0/{len(body)}",
+                                  "content-disposition": 'attachment; filename="Neon Glow.safetensors"'})
+
+    def full(request):
+        if request.headers.get("range") == "bytes=0-0":
+            return handler(request)
+        start, end = (int(x) for x in request.headers["range"][6:].split("-"))
+        return httpx.Response(206, content=body[start:end + 1],
+                              headers={"content-range": f"bytes {start}-{end}/{len(body)}"})
+
+    done = install.install("https://civitai.com/api/download/models/123", tmp_path,
+                           name=None, max_bytes=2**30, transport=httpx.MockTransport(full))
+    assert done.name == "Neon_Glow.safetensors"
+    assert (tmp_path / done.name).read_bytes() == body

@@ -35,6 +35,9 @@ changes.
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
 | `check_tags` | Verify tags against the vocabulary the model was trained on; suggests the nearest real tags. For a known character, also returns series, appearance and usual outfit |
 | `search_tags` | Find the tag for an idea, optionally narrowed by kind (character, pose, garment, ...) |
+| `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
+| `list_generations` | List earlier renders, newest first, to find one by id |
+| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com) into ComfyUI's folder for a library kind. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
 
 ## Setup
 
@@ -75,6 +78,9 @@ All through environment variables.
 | `EASEL_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
 | `EASEL_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
 | `EASEL_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
+| `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`; unset, it answers that it is not available |
+| `EASEL_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and civitai.com (gated or login-only files). Read from the environment only, never taken from chat |
 
 ### Remote ComfyUI
 

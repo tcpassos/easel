@@ -17,6 +17,7 @@ from typing import Any
 from mcp.server.mcpserver import Image, MCPServer
 
 from easel import connection, images, vocab
+from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
 from easel.render import library
@@ -32,7 +33,8 @@ conversation: it returns how to write a prompt for the active image model and wh
 sizes and params `render` accepts. For a model that uses tags, `check_tags` verifies
 the character, series, pose and clothing tags you plan to use and `search_tags` finds
 the tag for an idea. Then `render`. `list_library` names the model files and LoRAs ComfyUI actually has;
-pass one of those names in `params`, and do not invent a filename. `list_generations`
+pass one of those names in `params`, and do not invent a filename. `install_file` downloads
+a LoRA by link, only after the user confirms it. `list_generations`
 lists earlier renders; `get_generation` opens one by id. If a render comes back
 "running", call `get_generation`. If a render fails for a reason you cannot fix by
 changing the inputs, call `check_environment`. To use a different ComfyUI (for example
@@ -386,6 +388,74 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50) -> 
         report["shape"] = {"name": "string", "strength": entry.strength_default}
     if not page:
         report["next"] = "No file matches. Try fewer words, or omit query to list the folder."
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+def _install_unavailable() -> str | None:
+    """Why `install_file` cannot run here, or None when it can."""
+    cfg = settings()
+    root = cfg.comfyui_models_dir
+    if root is None:
+        return ("easel does not share a disk with ComfyUI here (EASEL_COMFYUI_MODELS_DIR is "
+                "not set), so it cannot put files in ComfyUI's folders. Install the file on "
+                "the ComfyUI machine instead.")
+    if not root.is_dir():
+        return f"EASEL_COMFYUI_MODELS_DIR ({root}) is not a folder on this machine."
+    url, source = comfyui_url()
+    if source == "connect" and url.rstrip("/") != cfg.comfyui_url.rstrip("/"):
+        return (f"easel is connected to {url}, not to the ComfyUI that shares its disk "
+                f"({cfg.comfyui_url}). A file written here would not reach it.")
+    return None
+
+
+@mcp.tool()
+async def install_file(url: str, kind: str = "lora", name: str | None = None) -> str:
+    """Download a model file by link into ComfyUI's folder for one library kind.
+
+    Only after the user has confirmed this exact link. A LoRA works only with the image
+    model it was trained for: check that it was made for the active model in
+    `get_guide`. Accepts https links to a `.safetensors` file on huggingface.co or
+    civitai.com; never replaces an existing file. Access tokens come from easel's
+    environment, never from chat. Afterwards `list_library` shows the file.
+
+    Args:
+        url: The file's download link (huggingface.co `.../resolve/...` or civitai.com).
+        kind: A library kind from get_guide, such as `lora`.
+        name: File name to save as, ending in .safetensors. Omit to use the link's name.
+    """
+    reason = _install_unavailable()
+    if reason:
+        return _not_applicable(reason)
+    try:
+        pkg = package()
+    except PackageError as exc:
+        return _fail(exc)[0]
+    entry = pkg.library.get(kind)
+    if entry is None:
+        kinds = ", ".join(sorted(pkg.library)) or "none"
+        return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
+    cfg = settings()
+    folder = cfg.comfyui_models_dir / entry.folder
+    try:
+        done = await asyncio.to_thread(
+            install_mod.install, url, folder, name=name,
+            max_bytes=cfg.install_max_mb * 2**20)
+    except install_mod.InstallError as exc:
+        return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
+    except Exception as exc:  # network errors and the like
+        logger.exception("install_file failed")
+        return _fail(exc)[0]
+    report: dict[str, Any] = {
+        "status": "installed", "kind": kind, "folder": entry.folder, "param": entry.param,
+        "file": done.name, "size_mb": round(done.size / 2**20, 1),
+    }
+    try:
+        listed = library.file_installed(await _client().model_files(entry.folder), done.name)
+    except ComfyError:
+        listed = False
+    report["listed"] = listed
+    report["next"] = (f"Pass \"{done.name}\" in params.{entry.param}." if listed else
+                      "ComfyUI does not list it yet; call list_library in a moment.")
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 

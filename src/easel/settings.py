@@ -17,6 +17,11 @@ def _path(var: str, default: Path) -> Path:
     return Path(raw).expanduser().resolve() if raw else default
 
 
+def _optional_path(var: str) -> Path | None:
+    raw = os.environ.get(var, "").strip()
+    return Path(raw).expanduser().resolve() if raw else None
+
+
 @dataclass(frozen=True)
 class PluginSettings:
     comfyui_url: str
@@ -41,6 +46,11 @@ class PluginSettings:
     #: Address the HTTP server is reached at from outside (e.g. the Runpod proxy URL).
     #: When set, results carry an `image_url` next to `image_path`.
     public_url: str = ""
+    #: ComfyUI's `models` folder as easel sees it, when both share a disk (e.g.
+    #: /workspace/models in easel-stack). Unset, `install_file` is not available.
+    comfyui_models_dir: Path | None = None
+    #: Largest file `install_file` downloads, in MB.
+    install_max_mb: int = 8192
 
     @property
     def images_dir(self) -> Path:
@@ -65,4 +75,6 @@ def load_settings() -> PluginSettings:
         http_port=int(os.environ.get("EASEL_HTTP_PORT", "8765")),
         http_token=os.environ.get("EASEL_HTTP_TOKEN", "").strip(),
         public_url=os.environ.get("EASEL_PUBLIC_URL", "").strip().rstrip("/"),
+        comfyui_models_dir=_optional_path("EASEL_COMFYUI_MODELS_DIR"),
+        install_max_mb=int(os.environ.get("EASEL_INSTALL_MAX_MB", "8192")),
     )

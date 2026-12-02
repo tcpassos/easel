@@ -1,0 +1,265 @@
+"""Download one model file by link into a ComfyUI model folder on a shared disk.
+
+Only used when easel and ComfyUI see the same disk (`EASEL_COMFYUI_MODELS_DIR`).
+Every rule lives here, not in the skill: the chat model may ignore a skill.
+
+- https only, and only from the hosts in `ALLOWED_HOSTS`;
+- only `.safetensors`, and the downloaded bytes must parse as a safetensors header;
+- a size cap, checked before any byte is written;
+- a sanitized file name, written straight into the kind's folder, never a path;
+- an existing file is never replaced;
+- tokens come from HF_TOKEN / CIVITAI_TOKEN in the environment, and are sent only to
+  the host they belong to, never to the storage a link redirects to.
+
+The file is fetched in parallel HTTP ranges into a `.part` file next to the target,
+then linked into place, as easel-stack's fetch-model.py does.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import struct
+import threading
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import httpx
+
+#: Host → environment variable holding its token. Subdomains are not accepted as the
+#: starting point; a redirect to the host's storage is followed without the token.
+ALLOWED_HOSTS: dict[str, str] = {
+    "huggingface.co": "HF_TOKEN",
+    "civitai.com": "CIVITAI_TOKEN",
+}
+EXTENSION = ".safetensors"
+THREADS = 8
+#: Smallest range worth its own connection.
+MIN_RANGE = 8 << 20
+CHUNK = 1 << 20
+#: A safetensors header larger than this is not a model file.
+MAX_HEADER = 100 << 20
+_SAFE_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class InstallError(Exception):
+    """A request that was refused or a download that failed. The message is for the user."""
+
+
+@dataclass(frozen=True)
+class Installed:
+    name: str
+    path: Path
+    size: int
+
+
+def check_url(url: str) -> tuple[str, str]:
+    """(url, host) when the link may be fetched. Raises InstallError otherwise."""
+    if not isinstance(url, str) or not url.strip():
+        raise InstallError("give the link to the file")
+    url = url.strip()
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        raise InstallError("only https links are accepted")
+    if parts.username or parts.password:
+        raise InstallError("the link may not carry a user name or password")
+    host = (parts.hostname or "").lower()
+    host = host.removeprefix("www.")
+    if host not in ALLOWED_HOSTS:
+        allowed = ", ".join(sorted(ALLOWED_HOSTS))
+        raise InstallError(f"host '{parts.hostname}' is not accepted; links must be from {allowed}")
+    if parts.port not in (None, 443):
+        raise InstallError("the link may not name a port")
+    return url, host
+
+
+def sanitize_name(raw: str) -> str:
+    """A bare `.safetensors` file name with only safe characters. Raises InstallError."""
+    base = unquote(raw or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not base.lower().endswith(EXTENSION):
+        raise InstallError(f"only {EXTENSION} files can be installed (got '{base or raw}')")
+    stem = _SAFE_CHARS.sub("_", base[: -len(EXTENSION)]).strip("._-")
+    if not stem:
+        raise InstallError(f"'{raw}' does not give a usable file name")
+    return stem[:150] + EXTENSION
+
+
+def _disposition_name(header: str | None) -> str | None:
+    if not header:
+        return None
+    star = re.search(r"filename\*\s*=\s*[^']*'[^']*'([^;]+)", header, re.IGNORECASE)
+    if star:
+        return unquote(star.group(1).strip().strip('"'))
+    plain = re.search(r'filename\s*=\s*"?([^";]+)"?', header, re.IGNORECASE)
+    return plain.group(1).strip() if plain else None
+
+
+def _auth(host: str) -> dict[str, str]:
+    token = os.environ.get(ALLOWED_HOSTS[host], "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+@dataclass(frozen=True)
+class _Probe:
+    url: str            # final address after redirects
+    headers: dict[str, str]
+    size: int
+    ranges: bool
+    filename: str | None
+
+
+def _probe(client: httpx.Client, url: str, host: str) -> _Probe:
+    """Follow redirects by hand, so the token never leaves its own host."""
+    current, headers = url, _auth(host)
+    for _ in range(10):
+        with client.stream("GET", current, headers={**headers, "Range": "bytes=0-0"}) as r:
+            if r.is_redirect:
+                nxt = str(r.url.join(r.headers.get("location", "")))
+                if urlsplit(nxt).scheme != "https":
+                    raise InstallError("the link redirects to a non-https address")
+                if (urlsplit(nxt).hostname or "").lower() != (urlsplit(current).hostname or "").lower():
+                    headers = {}
+                current = nxt
+                continue
+            if r.status_code in (401, 403):
+                env = ALLOWED_HOSTS[host]
+                hint = (f" Set {env} in easel's environment." if not headers and current == url
+                        else "")
+                raise InstallError(f"the host refused the download (HTTP {r.status_code}).{hint}")
+            if r.status_code == 404:
+                raise InstallError("the host has no file at that link (HTTP 404)")
+            name = _disposition_name(r.headers.get("content-disposition"))
+            if r.status_code == 206:
+                match = re.search(r"/(\d+)\s*$", r.headers.get("content-range", ""))
+                if not match:
+                    raise InstallError("the host did not say how large the file is")
+                return _Probe(current, headers, int(match.group(1)), True, name)
+            if r.status_code == 200:
+                length = r.headers.get("content-length")
+                if not length:
+                    raise InstallError("the host did not say how large the file is")
+                return _Probe(current, headers, int(length), False, name)
+            raise InstallError(f"the host answered HTTP {r.status_code}")
+    raise InstallError("the link redirects too many times")
+
+
+def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
+    size = probe.size
+    with open(part, "wb") as f:
+        f.truncate(size)
+    if not probe.ranges:
+        _fetch_range(client, probe, part, None)
+        return
+    count = max(1, min(THREADS, size // MIN_RANGE))
+    step = (size + count - 1) // count
+    spans = [(i * step, min(size, (i + 1) * step) - 1) for i in range(count)]
+    errors: list[str] = []
+
+    def work(span: tuple[int, int]) -> None:
+        for attempt in range(3):
+            try:
+                _fetch_range(client, probe, part, span)
+                return
+            except (httpx.HTTPError, OSError, InstallError) as exc:
+                if attempt == 2:
+                    errors.append(f"bytes {span[0]}-{span[1]}: {exc}")
+
+    threads = [threading.Thread(target=work, args=(span,)) for span in spans]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise InstallError("download failed: " + "; ".join(errors))
+
+
+def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
+                 span: tuple[int, int] | None) -> None:
+    start, end = span if span else (0, probe.size - 1)
+    headers = dict(probe.headers)
+    if span:
+        headers["Range"] = f"bytes={start}-{end}"
+    pos = start
+    with client.stream("GET", probe.url, headers=headers) as r, open(part, "r+b") as f:
+        if r.status_code != (206 if span else 200):
+            raise InstallError(f"HTTP {r.status_code}")
+        f.seek(start)
+        for chunk in r.iter_bytes(CHUNK):
+            if pos + len(chunk) > end + 1:
+                raise InstallError("the host sent more bytes than it announced")
+            f.write(chunk)
+            pos += len(chunk)
+    if pos != end + 1:
+        raise InstallError(f"incomplete: {pos - start} of {end - start + 1} bytes")
+
+
+def check_safetensors(path: Path) -> None:
+    """Raise InstallError unless the file starts with a safetensors JSON header."""
+    with open(path, "rb") as f:
+        head = f.read(8)
+        if len(head) != 8:
+            raise InstallError("the file is too small to be a safetensors file")
+        (length,) = struct.unpack("<Q", head)
+        if length < 2 or length > MAX_HEADER or 8 + length > path.stat().st_size:
+            raise InstallError("the file is not a safetensors file")
+        try:
+            header = json.loads(f.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise InstallError("the file is not a safetensors file") from None
+    if not isinstance(header, dict):
+        raise InstallError("the file is not a safetensors file")
+
+
+def _place(part: Path, dest: Path) -> None:
+    """Move `part` to `dest` without ever replacing an existing file."""
+    try:
+        os.link(part, dest)          # fails if dest exists, atomically
+    except FileExistsError:
+        raise InstallError(f"'{dest.name}' already exists; nothing was replaced") from None
+    except OSError:
+        if dest.exists():
+            raise InstallError(f"'{dest.name}' already exists; nothing was replaced") from None
+        os.rename(part, dest)
+        return
+    part.unlink()
+
+
+def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
+            transport: httpx.BaseTransport | None = None) -> Installed:
+    """Download `url` into `folder`. Blocking; run it in a thread."""
+    url, host = check_url(url)
+    if name is not None:
+        name = sanitize_name(name)
+    else:
+        path_name = unquote(urlsplit(url).path).rsplit("/", 1)[-1]
+        if "." in path_name:     # a named file must be .safetensors; civitai ids have no dot
+            name = sanitize_name(path_name)
+    if name is not None and (folder / name).exists():
+        raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
+
+    with httpx.Client(transport=transport, follow_redirects=False,
+                      timeout=httpx.Timeout(60.0, connect=20.0)) as client:
+        probe = _probe(client, url, host)
+        if name is None:
+            if not probe.filename:
+                raise InstallError("the link does not name its file; pass `name`")
+            name = sanitize_name(probe.filename)
+        if probe.size > max_bytes:
+            raise InstallError(f"the file is {probe.size / 2**20:.0f} MB; the limit is "
+                               f"{max_bytes / 2**20:.0f} MB (EASEL_INSTALL_MAX_MB)")
+        if probe.size <= 8:
+            raise InstallError("the file is too small to be a safetensors file")
+        dest = folder / name
+        if dest.exists():
+            raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / f".{name}.{uuid.uuid4().hex[:8]}.part"
+        try:
+            _fetch(client, probe, part)
+            check_safetensors(part)
+            _place(part, dest)
+        finally:
+            part.unlink(missing_ok=True)
+    return Installed(name=name, path=dest, size=probe.size)
