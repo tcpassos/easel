@@ -283,3 +283,19 @@ async def test_use_file_makes_every_render_use_the_file(with_default_model, monk
     await server.render("a lighthouse")
     assert seen[2] == {}
     assert "in use:" not in server.get_guide()
+
+
+def test_same_family_ignores_the_prefix_the_weights_were_saved_under():
+    ref = {f"model.diffusion_model.{k}": {"shape": v} for k, v in ANIMA.items()}
+    other_prefix = {f"net.{k}": {"shape": v} for k, v in ANIMA.items()}
+    install.check_same_family(other_prefix, ref, "ref")
+    # A full checkpoint: the diffusion model plus a VAE that is not compared.
+    full = {**ref, **{f"first_stage_model.{i}.weight": {"shape": [4]} for i in range(15)}}
+    install.check_same_family(full, ref, "ref")
+
+
+def test_a_larger_variant_of_the_model_is_refused():
+    ref = {f"model.diffusion_model.{k}": {"shape": v} for k, v in ANIMA.items()}
+    deeper = {f"net.blocks.{i}.attn.weight": {"shape": [64, 64]} for i in range(28)}
+    with pytest.raises(install.InstallError, match="larger variant"):
+        install.check_same_family(deeper, ref, "ref")

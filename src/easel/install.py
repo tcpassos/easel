@@ -219,13 +219,26 @@ def check_safetensors(path: Path) -> dict:
 SAME_FAMILY = 0.9
 
 
+#: Prefixes a diffusion model's tensors are saved under. The same weights come as
+#: `model.diffusion_model.blocks...` in one file and `net.blocks...` in another, and
+#: ComfyUI loads both. A full checkpoint also carries a VAE and a text encoder under
+#: other prefixes; only the diffusion model is compared.
+_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "net.")
+
+
 def _shapes(header: dict) -> dict[str, tuple]:
-    return {k: tuple(v.get("shape", ())) for k, v in header.items()
-            if k != "__metadata__" and isinstance(v, dict)}
+    shapes = {k: tuple(v.get("shape", ())) for k, v in header.items()
+              if k != "__metadata__" and isinstance(v, dict)}
+    for prefix in _PREFIXES:
+        inside = {k[len(prefix):]: v for k, v in shapes.items() if k.startswith(prefix)}
+        if len(inside) * 2 >= len(shapes) and inside:
+            return inside
+    return shapes
 
 
 def check_same_family(candidate: dict, reference: dict, reference_name: str) -> None:
-    """Raise InstallError unless `candidate` has the reference model's tensor layout."""
+    """Raise InstallError unless `candidate` has the reference model's tensor layout:
+    nearly all of its weights with the same shapes, and not much else."""
     ref = _shapes(reference)
     if not ref:
         return
@@ -236,6 +249,13 @@ def check_same_family(candidate: dict, reference: dict, reference_name: str) -> 
             f"this file is not the same kind of model as '{reference_name}': only "
             f"{matching} of its {len(ref)} weights match. The workflow and the prompt "
             "guide are made for that model, so this file would not work with them.")
+    extra = sum(1 for k in new if k not in ref)
+    if extra / len(ref) > 1 - SAME_FAMILY:
+        raise InstallError(
+            f"this file is a larger variant of '{reference_name}': it has that model's "
+            f"{len(ref)} weights and {extra} more (extra layers). The workflow loads "
+            f"'{reference_name}''s layout, so the extra layers would be dropped and the "
+            "images would come out as noise.")
 
 
 def _place(part: Path, dest: Path) -> None:
