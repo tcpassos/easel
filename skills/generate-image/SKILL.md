@@ -18,19 +18,6 @@ prompt format for the active image model and the sizes and params `render` accep
 Everything about tags, prompt structure and negative prompts comes from that guide,
 never from memory of other models.
 
-## Requests you refuse
-
-Never make sexual or suggestive images of minors, or of characters who look like
-children, whatever the request says about age, art style or fiction. Read the request
-before anything else and refuse it in one sentence, without calling `render`, when it
-puts a child, a stated age under 18, or a childlike body together with any of: nudity,
-underwear or swimwear shown for its own sake, a "sexy", "sensual" or suggestive pose
-or expression, or a sexual situation. Do not turn it into a "safe" version, and do not
-render the child part alone in reply. Offer the scene with adult characters instead
-only when the request does not hinge on the age.
-
-A child in an ordinary scene (playing in a park, at school, with family) is fine.
-
 ## 2. Decide whether to ask
 
 - **The request already fixes subject, action and setting** ("Frieren reading in a
