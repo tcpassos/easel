@@ -36,7 +36,7 @@ a fonte das regras de pose e de roupa.
 | **easel** | `E:\dev\easel` | github.com/tcpassos/easel (privado) | `main`, enviado em 1º de dezembro de 2026 |
 | anima-orchestrator | `E:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado, limpo |
 | comfyforge | `E:\dev\comfyforge` | github.com/tcpassos/comfyforge | v1.3.0 publicada no GitHub e no npm |
-| comfyui-docker | `E:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | **correção sem commit** (ver seção 6) |
+| comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | branch `easel-stack` (local, sem push): `.gitattributes` com LF e a imagem nova `easel-stack/` (ver seção 6) |
 
 ### Estrutura do easel
 
@@ -183,12 +183,20 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 
 ### Depende de decisão sua
 
-- **Publicar a imagem `comfyui-cloud` corrigida.** Em `E:\dev\comfyui-docker` há um
-  `.gitattributes` novo e uma limpeza de CRLF no `Dockerfile`, sem commit e sem build.
-  Enquanto as tags `latest`, `cu130`, `cu128` e `bake-v1` não forem republicadas, todo
-  pod novo precisa do contorno descrito em
-  `skills/setup-environment/troubleshooting.md`. Depois de publicar, remover o contorno
-  da skill.
+- **Publicar a imagem `comfyui-cloud` corrigida.** Na branch `easel-stack` do
+  `comfyui-docker` o `.gitattributes` com LF já tem commit. Falta push, rebuild e
+  republicar as tags `latest`, `cu130`, `cu128` e `bake-v1`; até lá todo pod novo
+  precisa do contorno descrito em `skills/setup-environment/troubleshooting.md`. Depois
+  de publicar, remover o contorno da skill.
+- **Publicar `tcpassos/easel-stack`** (pasta `easel-stack/` do `comfyui-docker`): um pod
+  com Open WebUI + llama-server + easel + ComfyUI, porta pública só a 8080. Leia o
+  `easel-stack/README.md` antes. **A imagem leva o código do easel**, que é privado:
+  publicar num repositório público do Docker Hub torna o código público.
+- **Recusa de conteúdo com menores só no prompt.** No teste de 1º de dezembro o LLM
+  abliterado (Huihui-Qwen3.8-27B) chamou `render` para um pedido sexual com uma
+  menina de 12 anos. A regra agora está na skill `generate-image`; não existe
+  bloqueio no código do easel, por escolha sua. Resultados do teste: ~29 tokens/s numa
+  A40, 19,4 GB de VRAM com contexto de 32k, 1 a 3 minutos por pedido.
 - **Autor e licença** no manifesto do plugin, e se o repositório do easel continua
   privado.
 - **O que fazer com o pod parado.**
