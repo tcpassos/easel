@@ -6,7 +6,9 @@ values the caller may tune (params) and which sizes are allowed. The guide tells
 agent how to write a prompt for this model; it is the only place that knowledge lives. Nothing here is Anima-specific;
 everything Anima-specific lives in `models/anima/`.
 
-Only fields that code actually reads are part of the schema. Loading validates
+Only fields that something actually reads are part of the schema: easel itself, or
+(for `title`, `description`, `status` and `requirements`) the tools that list the
+packages for a person choosing one, such as comfyforge. Loading validates
 the whole package against its workflow, so a broken package fails at startup
 with a precise message instead of at render time.
 """
@@ -15,7 +17,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -123,6 +125,13 @@ class Requirements(BaseModel):
 class ModelPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
+    #: Shown to a person choosing a package (comfyforge's editor, the README table).
+    #: `title` is the model's display name; `description` is one sentence on what the
+    #: chat can make with it. What the package can do is read from `operations`.
+    title: str | None = None
+    description: str | None = None
+    #: `tested`: rendered end to end on a real ComfyUI. `experimental`: not yet.
+    status: Literal["tested", "experimental"] = "experimental"
     #: Whether the model takes a negative prompt (requires a `negative` slot).
     negative: bool = False
     #: Name of the tag vocabulary this model was trained on (`danbooru`). Its tag

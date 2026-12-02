@@ -413,3 +413,20 @@ def test_package_with_missing_comfyforge_config_fails_at_load(tmp_path):
 
 def test_requirements_are_optional(pkg):
     assert pkg.requirements is None
+
+
+@pytest.mark.parametrize("name", list_packages(MODELS_DIR))
+def test_shipped_package_is_presented(name):
+    """A shipped package says what it is, and the README's table lists it."""
+    pkg = load_package(MODELS_DIR / name)
+    assert pkg.title and pkg.description
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    row = next((line for line in readme.splitlines() if line.startswith(f"| `{name}` |")), None)
+    assert row is not None, f"README.md has no row for the package '{name}'"
+    assert pkg.title in row and pkg.status in row
+
+
+def test_catalog_is_up_to_date():
+    """models/index.json is generated; regenerate it with `python -m easel.catalog`."""
+    from easel.catalog import INDEX_FILE, render_index
+    assert (MODELS_DIR / INDEX_FILE).read_text(encoding="utf-8") == render_index(MODELS_DIR)

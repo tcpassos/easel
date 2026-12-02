@@ -24,6 +24,18 @@ skill has not yet been exercised end to end by an agent.
 Supporting another image model means adding a folder under `models/`. No server code
 changes.
 
+## Supported models
+
+| Package | Model | What the chat can do | Status | Min. VRAM |
+|---|---|---|---|---|
+| `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
+
+One package is active at a time (`EASEL_MODEL`). The table mirrors each package's
+`model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
+fails when a package is missing from it. `models/index.json` is the same list for
+tools (comfyforge reads it); regenerate it with `python -m easel.catalog` after
+changing a package.
+
 ## Tools
 
 | Tool | Purpose |
@@ -126,7 +138,7 @@ connected: `connect` from one client changes it for all. Serve one user per proc
 
 ```
 models/anima/
-  model.yaml      slots, params, sizes, whether the model takes a negative prompt
+  model.yaml      title, description, status, slots, params, sizes, requirements
   guide.md        how to write a prompt for this model
   generate.json   your workflow, exported from ComfyUI with "Export (API)"
   comfyforge.json the model files (and custom nodes) a machine must install to run it

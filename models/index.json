@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "packages": [
+    {
+      "name": "anima",
+      "title": "Anima",
+      "description": "Anime-style images from Danbooru tags, with LoRA support.",
+      "status": "tested",
+      "operations": [
+        "generate"
+      ],
+      "library": [
+        "lora",
+        "model"
+      ],
+      "vocabulary": "danbooru",
+      "requirements": {
+        "min_vram_gb": 8,
+        "container_disk_gb": 20,
+        "volume_gb": 20
+      },
+      "config": {
+        "schemaVersion": 1,
+        "nodes": [],
+        "models": [
+          {
+            "category": "diffusion_models",
+            "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/diffusion_models/anima-turbo-v1.1.safetensors"
+          },
+          {
+            "category": "text_encoders",
+            "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/text_encoders/qwen_3_06b_base.safetensors"
+          },
+          {
+            "category": "vae",
+            "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/vae/qwen_image_vae.safetensors"
+          }
+        ],
+        "workflows": []
+      }
+    }
+  ]
+}

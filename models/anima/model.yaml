@@ -6,6 +6,10 @@
 # file, and point the slots below at the nodes that hold each literal value. Run the
 # `check_environment` tool afterwards.
 name: anima
+# For a person choosing a package (comfyforge lists these; so does the README).
+title: Anima
+description: Anime-style images from Danbooru tags, with LoRA support.
+status: tested          # tested | experimental
 negative: true
 vocabulary: danbooru    # tag tools come from the mcp-danbooru server
 
