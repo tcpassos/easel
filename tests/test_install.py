@@ -294,11 +294,12 @@ def test_same_family_ignores_the_prefix_the_weights_were_saved_under():
     install.check_same_family(full, ref, "ref")
 
 
-def test_a_larger_variant_of_the_model_is_refused():
+def test_a_larger_variant_of_the_model_is_accepted():
+    """A fine-tune with more blocks of the same kind: ComfyUI counts them from the file."""
     ref = {f"model.diffusion_model.{k}": {"shape": v} for k, v in ANIMA.items()}
-    deeper = {f"net.blocks.{i}.attn.weight": {"shape": [64, 64]} for i in range(28)}
-    with pytest.raises(install.InstallError, match="larger variant"):
-        install.check_same_family(deeper, ref, "ref")
+    deeper = {**{f"net.{k}": {"shape": v} for k, v in ANIMA.items()},
+              **{f"net.blocks.{i}.attn.weight": {"shape": [64, 64]} for i in range(28, 40)}}
+    install.check_same_family(deeper, ref, "ref")
 
 
 @pytest.mark.asyncio

@@ -299,7 +299,11 @@ def _shapes(header: dict) -> dict[str, tuple]:
 
 def check_same_family(candidate: dict, reference: dict, reference_name: str) -> None:
     """Raise InstallError unless `candidate` has the reference model's tensor layout:
-    nearly all of its weights with the same shapes, and not much else."""
+    nearly all of its weights, with the same shapes.
+
+    Weights the reference does not have are fine: a fine-tune can carry more blocks of
+    the same kind, and ComfyUI counts the blocks from the file.
+    """
     ref = _shapes(reference)
     if not ref:
         return
@@ -310,13 +314,6 @@ def check_same_family(candidate: dict, reference: dict, reference_name: str) -> 
             f"this file is not the same kind of model as '{reference_name}': only "
             f"{matching} of its {len(ref)} weights match. The workflow and the prompt "
             "guide are made for that model, so this file would not work with them.")
-    extra = sum(1 for k in new if k not in ref)
-    if extra / len(ref) > 1 - SAME_FAMILY:
-        raise InstallError(
-            f"this file is a larger variant of '{reference_name}': it has that model's "
-            f"{len(ref)} weights and {extra} more weights (extra blocks). The workflow "
-            f"loads the layout of '{reference_name}', so the extra blocks would be "
-            "dropped and the images would come out as noise.")
 
 
 def _place(part: Path, dest: Path) -> None:
