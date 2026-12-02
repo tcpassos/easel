@@ -1,6 +1,6 @@
 # easel — passagem de bastão
 
-Estado em 1º de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
+Estado em 2 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -9,9 +9,11 @@ O **easel** transforma uma conversa num pedido de imagem: você descreve a cena 
 linguagem comum, o agente do chat imagina a cena e escreve o prompt, e o easel entrega
 o que o agente não consegue sozinho.
 
-É um plugin do Claude Code com duas partes:
+Tem dois usos. Como **plugin do Claude Code**, e como o motor do **chat que desenha**
+da imagem `tcpassos/comfyui-cloud-chat` (seção 6), onde um LLM local o chama por HTTP.
+As partes:
 
-- um **servidor MCP** em Python (stdio), com sete ferramentas;
+- um **servidor MCP** em Python (stdio ou HTTP), com nove ferramentas;
 - duas **skills**: `generate-image` (do pedido à imagem) e `setup-environment`
   (preparar e desligar o ComfyUI, local ou num pod do Runpod).
 
@@ -34,10 +36,11 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `E:\dev\easel` | github.com/tcpassos/easel (privado) | `main`, enviado em 1º de dezembro de 2026 |
-| anima-orchestrator | `E:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado, limpo |
-| comfyforge | `E:\dev\comfyforge` | github.com/tcpassos/comfyforge | v1.3.0 publicada no GitHub e no npm |
-| comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | branch `easel-stack` (local, sem push): `.gitattributes` com LF e a imagem nova `easel-stack/` (ver seção 6) |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.1` |
+| mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
+| anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
+| comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 
 ### Estrutura do easel
 
@@ -47,19 +50,25 @@ a fonte das regras de pose e de roupa.
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
-src/easel/                                     server.py, settings.py, modelpkg.py, connection.py, install.py, choices.py
-src/easel/render/                              slots.py, client.py, generate.py
-tests/                                         110 testes
+models/index.json                              catálogo dos pacotes, gerado por `python -m easel.catalog`
+src/easel/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
+                                               connection.py, install.py, choices.py, images.py
+src/easel/render/                              slots.py, client.py, generate.py, library.py
+tests/                                         109 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
-### As sete ferramentas
+### As nove ferramentas
 
 | Ferramenta | Para quê |
 |---|---|
 | `get_guide` | Ponto de partida: guia do modelo, tamanhos, parâmetros, tipos de tag |
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
+| `list_generations` | Lista as gerações gravadas, com busca |
+| `list_library` | Lista o que o ComfyUI tem instalado (modelos, LoRAs) |
+| `install_file` | Baixa um `.safetensors` por link (Hugging Face ou Civitai), depois de conferir que é da família do modelo do pacote |
+| `use_file` | Troca o modelo ou o LoRA usado nos próximos renders |
 | `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Aceita `wait_seconds` |
 | `connect` | Troca o ComfyUI em uso, sem reiniciar o servidor |
 
@@ -72,9 +81,9 @@ cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
 
 ## 3. Para continuar em outra máquina
 
-1. **Clonar o easel**: `git clone https://github.com/tcpassos/easel.git` (repositório
-   privado).
-2. **Levar ou refazer a correção do `comfyui-docker`**, que está sem commit.
+1. **Clonar o easel**: `git clone https://github.com/tcpassos/easel.git`.
+2. Clonar o `comfyui-docker` e o `comfyforge` se for mexer na imagem ou no site. Não há
+   nada sem commit em nenhum deles.
 3. Na máquina nova: Python 3.12+, `uv`, Node (para `npx comfyforge`) e o Claude Code.
 4. Instalar dependências e rodar os testes:
    ```
@@ -99,7 +108,7 @@ cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
 
 ### O que não viaja com o git
 
-Tudo em `E:\dev\easel\data\`:
+Tudo em `C:\dev\easel\data\`:
 
 - `datasets/danbooru-tags-2024-sfw` (0,5 GB) e `datasets/danbooru-tags-2024-full`
   (1,8 GB): cópias do dataset CC0 `isek-ai/danbooru-tags-2024` do Hugging Face. Dá para
@@ -111,36 +120,17 @@ As imagens geradas pelo plugin instalado ficam em
 
 ## 4. Recursos externos em aberto
 
-- **Pod do Runpod `gpuhtoqr5e6hcw`** (`easel-anima`, RTX 3070, Community, US$ 0,13/h
-  ligado): está **parado**, com os modelos do Anima no volume de 20 GB. Cobra o disco
-  parado até ser encerrado. O comando de partida dele traz o contorno do entrypoint.
-  **Como voltar a usar esse pod.** O jeito normal é pedir uma imagem (ou "prepara o
-  ambiente") numa sessão com os dois plugins instalados: a skill `setup-environment`
-  acha o pod parado, mostra o preço, pede o seu sim e faz o resto. À mão, os passos são:
-
-  1. Ligar o pod pelo servidor MCP do Runpod (`pod-action` com `{"action": "start"}` no
-     id `gpuhtoqr5e6hcw`) ou pelo console do Runpod. A partir daí ele cobra US$ 0,13/h.
-     A aprovação tem de ser dada na própria sessão que vai ligar.
-  2. O endereço do ComfyUI é `https://gpuhtoqr5e6hcw-8188.proxy.runpod.net`. Ele só
-     responde com o pod ligado, e é público e sem autenticação enquanto estiver.
-  3. Apontar o easel para ele: ferramenta `connect` com esse endereço (fica gravado e
-     vale na hora), ou a variável `EASEL_COMFYUI_URL` antes de subir o servidor.
-  4. Esperar ficar pronto: `check_environment` com `wait_seconds: 90`, repetindo até
-     `ready` ser verdadeiro. Como os modelos já estão no volume, costuma levar um ou
-     dois minutos.
-  5. Ao terminar: parar o pod (`pod-action` com `stop`), conferir que ficou `EXITED`, e
-     chamar `connect` sem endereço para o easel voltar ao ComfyUI padrão.
-
-  Se o início for recusado, é porque a GPU daquela máquina foi alugada por outra pessoa
-  (aconteceu com o primeiro pod de teste). Nesse caso a saída é criar um pod novo, que
-  baixa os modelos de novo em cerca de quatro minutos; a skill cuida disso. O id do pod
-  novo será outro, e o endereço muda junto: `https://<id>-8188.proxy.runpod.net`.
-
-  Para criar um pod do zero, os valores usados foram: imagem
-  `tcpassos/comfyui-cloud:latest`, CUDA mínimo 13.0, porta `8188/http`, disco de
-  contêiner de 20 GB, volume de 20 GB em `/workspace`, variáveis
-  `CONFIG_URL=<config publicada>` e `INSTALL_SAGE=false`, e o comando de partida com o
-  contorno do entrypoint, que está em `skills/setup-environment/troubleshooting.md`.
+- **Pods do Runpod**: nenhum em aberto. O pod `gpuhtoqr5e6hcw` (`easel-anima`) e o pod
+  de teste do chat (`3ctbupfv6hspgc`) já não existem.
+- **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
+  `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy + Chat",
+  imagem `tcpassos/comfyui-cloud-chat:0.3.2`, portas 8080 e 8188, `EASEL_REF=v0.3.1`).
+  O README e o ícone de um template só mudam pelo console do Runpod; o texto do
+  template do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`.
+- **Docker Hub**: `tcpassos/comfyui-cloud` (`latest`, `cu130` e `bake-v1` com ComfyUI
+  v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.2`. As versões
+  do chat até 0.3.1 foram publicadas como `tcpassos/easel-stack`, que também guarda as
+  tags de teste `0.3.2-rc1` a `rc4`.
 - **Configs publicadas no comfyforge.app** (expiram em 30 de dezembro de 2026):
   `https://api.comfyforge.app/c/tWL-OZ.json` e `https://api.comfyforge.app/c/hI4KeM.json`.
   Ambas instalam só os três arquivos do Anima-Turbo.
@@ -172,6 +162,25 @@ As imagens geradas pelo plugin instalado ficam em
 13. Fichas de 6.026 personagens (`characters.json`): 5.825 calculadas do dataset do
     Hugging Face e 201 pela API do Danbooru.
 14. No `comfyforge`: `init` totalmente não interativo e comando `publish` (v1.3.0).
+15. Imagem do chat (Open WebUI + llama-server + easel + mcp-danbooru + ComfyUI) e o
+    template do Runpod, publicados como `easel-stack` até a versão 0.3.1.
+16. Modo HTTP do servidor MCP, com token e imagens servidas por URL assinada;
+    ferramentas `list_library`, `install_file`, `use_file` e `list_generations`.
+17. `install_file` confere a família do modelo pelos pesos (nome e formato dos
+    tensores, sem depender do prefixo com que o arquivo foi salvo), lê o cabeçalho
+    antes de baixar e aceita o link da página de uma versão no Civitai.
+18. Busca no Civitai e no Hugging Face como **integrações** da imagem do chat
+    (`chat/integrations/` no `comfyui-docker`), só leitura; as seções de busca saíram
+    da skill do easel. As sugestões da tela inicial do chat vêm de `suggestions` no
+    `model.yaml`.
+19. Em 2 de dezembro de 2026: a imagem do chat passou a se chamar
+    `tcpassos/comfyui-cloud-chat` (pasta `chat/`), o template virou "ComfyUI One-Click
+    Deploy + Chat" com a porta 8188 aberta, a compactação de contexto do Open WebUI foi
+    ligada em 75% de `LLM_CTX`, e o ComfyUI da imagem base subiu de v0.21.1 para
+    v0.47.1. A versão antiga supunha 28 blocos no Anima, e um fine-tune de 40 blocos
+    gerava ruído; por isso o easel 0.3.1 deixou de recusar a "variante maior". Os
+    tamanhos do Anima ganharam nomes em inglês (`portrait`, `landscape`, `square`,
+    `tall`, `wide`).
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
@@ -180,21 +189,21 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 
 ### Depende de decisão sua
 
-- **Publicar a imagem `comfyui-cloud` corrigida.** Na branch `easel-stack` do
-  `comfyui-docker` o `.gitattributes` com LF já tem commit. Falta push, rebuild e
-  republicar as tags `latest`, `cu130`, `cu128` e `bake-v1`; até lá todo pod novo
-  precisa do contorno descrito em `skills/setup-environment/troubleshooting.md`. Depois
-  de publicar, remover o contorno da skill.
-- **Publicar `tcpassos/easel-stack`** (pasta `easel-stack/` do `comfyui-docker`): um pod
-  com Open WebUI + llama-server + easel + ComfyUI, porta pública só a 8080. Leia o
-  `easel-stack/README.md` antes. **A imagem leva o código do easel**, que é privado:
-  publicar num repositório público do Docker Hub torna o código público.
+- **Tag `cu128` da imagem base.** Continua com ComfyUI v0.21.1, onde um modelo Anima
+  de 40 blocos gera ruído. Reconstruí-la junta PyTorch 2.11 com ComfyUI v0.47.1, uma
+  combinação que não foi testada.
+- **Template sem chat com a base nova.** A base com ComfyUI v0.47.1 foi testada por
+  baixo do chat num pod e, sozinha, carregando 12 nós customizados numa máquina local.
+  Não rodou sozinha num pod, e o Sage (que só esse template instala) não foi exercitado
+  com ela.
+- **README e ícone do template do chat no Runpod**, que só mudam pelo console.
+- **O repositório `tcpassos/easel-stack` no Docker Hub**: apagar as tags de teste e
+  decidir se a página avisa da mudança de nome.
 - **Recusa de conteúdo com menores só no prompt.** No teste de 1º de dezembro o LLM
   abliterado (Huihui-Qwen3.8-27B) chamou `render` para um pedido sexual com uma
   menina de 12 anos. A regra agora está na skill `generate-image`; não existe
   bloqueio no código do easel, por escolha sua. Resultados do teste: ~29 tokens/s numa
   A40, 19,4 GB de VRAM com contexto de 32k, 1 a 3 minutos por pedido.
-- **O que fazer com o pod parado.**
 
 ### Trabalho técnico
 
@@ -202,9 +211,9 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    consulta as fichas e as usa bem. Nenhum agente usou as fichas numa geração ainda.
 2. **Confirmar por render** as regras de olhar e de tag de cena do guia, que por
    enquanto são hipóteses.
-3. **Autenticação no pod.** O easel já envia a credencial; falta o nginx da imagem
-   exigi-la e a skill configurá-la. Hoje a porta do ComfyUI fica pública enquanto o pod
-   está ligado.
+3. **Autenticação no ComfyUI.** O easel já envia a credencial; falta o nginx da imagem
+   exigi-la e a skill configurá-la. A porta 8188 é pública e sem senha enquanto o pod
+   está ligado, nos dois templates.
 4. **Personagens:** agora vêm do `mcp-danbooru-characters` (dataset
    `Sn0w123/booru-characters`, ~21 mil, com variantes), filtrados para aparência e
    roupa comum. As fichas próprias do easel (`characters.json`) e o
@@ -213,7 +222,9 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    dataset `Sn0w123/booru-characters` do mcp-danbooru é MIT; as descrições do wiki
    usadas no `suggest_tags` são CC-BY-SA-4.0, com crédito no README dele.
 6. **`.gitattributes` com LF** no easel, para não repetir o problema do Docker.
-7. **Listar gerações antigas**: hoje só dá para reabrir uma geração sabendo o id.
+7. **Contorno do entrypoint na skill `setup-environment`.** A imagem publicada já tira
+   o CRLF do entrypoint no build, então o contorno de `troubleshooting.md` deve estar
+   sobrando. Confirmar com um pod novo antes de remover.
 8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1; só existe o pacote do Anima, então "outro modelo é outra pasta"
