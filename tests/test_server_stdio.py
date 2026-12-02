@@ -117,7 +117,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
 
         result = await session.call_tool("render", {
             "prompt": "masterpiece, 1girl", "negative_prompt": "blurry", "seed": 99,
-            "size": "paisagem", "scene": "Summary: a test"})
+            "size": "landscape", "scene": "Summary: a test"})
         summary = json.loads(result.content[0].text)
         assert summary["status"] == "done" and summary["seed"] == 99
         assert (summary["width"], summary["height"]) == (1152, 896)

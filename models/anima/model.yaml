@@ -49,11 +49,11 @@ operations:
         slot: "7.scheduler"
         default: simple
     sizes:                        # first entry is the default
-      retrato: [896, 1152]
-      paisagem: [1152, 896]
-      quadrado: [1024, 1024]
-      alto: [768, 1344]
-      largo: [1344, 768]
+      portrait: [896, 1152]
+      landscape: [1152, 896]
+      square: [1024, 1024]
+      tall: [768, 1344]
+      wide: [1344, 768]
 
 # Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
 # {name, strength} spliced onto the sampler only when a render passes one. The

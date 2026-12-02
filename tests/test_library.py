@@ -64,11 +64,11 @@ def test_generations_are_newest_first_and_keep_the_prompt_out_of_the_page(tmp_pa
     older = gen_mod.Generation(
         id="20260101-000000-aaaa", model="anima", status="done", prompt_id="p",
         prompt="secret prompt about frieren", scene="Summary: first", seed=1,
-        size="retrato", width=8, height=8, params={"model": "base.safetensors"},
+        size="portrait", width=8, height=8, params={"model": "base.safetensors"},
         images=["/tmp/a.png"], created_at=1)
     newer = gen_mod.Generation(
         id="20260102-000000-bbbb", model="anima", status="done", prompt_id="p",
-        prompt="other", scene="Summary: second", seed=2, size="retrato", width=8, height=8,
+        prompt="other", scene="Summary: second", seed=2, size="portrait", width=8, height=8,
         params={"model": "hassaku.safetensors"}, images=["/tmp/b.png"], created_at=2)
     gen_mod.save_generation(tmp_path, older)
     gen_mod.save_generation(tmp_path, newer)

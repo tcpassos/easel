@@ -241,10 +241,10 @@ For an `explicit` rating, append `censored, mosaic censoring`. On Anima-Turbo at
 
 ## Choosing a size
 
-- One figure, portraits: `retrato`. A full-body standing figure: `alto`.
-- Two or more figures side by side, wide interiors: `paisagem`. Landscapes and
-  panoramas: `largo`.
-- Close-ups and symmetric compositions: `quadrado`.
+- One figure, portraits: `portrait`. A full-body standing figure: `tall`.
+- Two or more figures side by side, wide interiors: `landscape`. Landscapes and
+  panoramas: `wide`.
+- Close-ups and symmetric compositions: `square`.
 
 ## Model versions
 
