@@ -13,6 +13,9 @@ dist/
 
 # Generated images and generation records
 data/
+# Data dir created with the literal name when .mcp.json is loaded as a project
+# server instead of a plugin (CLAUDE_PLUGIN_DATA is then not expanded)
+${CLAUDE_PLUGIN_DATA}/
 
 .vscode/
 .idea/
