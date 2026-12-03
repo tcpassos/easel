@@ -323,6 +323,12 @@ def test_a_civitai_page_link_with_a_version_becomes_its_download_link():
     assert install.resolve_page_link(page, "civitai.com") ==         "https://civitai.com/api/download/models/3415563"
     direct = "https://civitai.com/api/download/models/3415563"
     assert install.resolve_page_link(direct, "civitai.com") == direct
+    # civitai.red is the same site with the mature models shown: a link stays on its host.
+    red = "https://civitai.red/models/2026594/miaomiao-realskin?modelVersionId=3415563"
+    assert install.resolve_page_link(red, "civitai.red") ==         "https://civitai.red/api/download/models/3415563"
+    assert install.civitai_version_of(
+        "https://civitai.red/api/download/models/3415563", "civitai.red") == 3415563
+    assert install.ALLOWED_HOSTS["civitai.red"] == "CIVITAI_TOKEN"
     hf = "https://huggingface.co/u/models/resolve/main/a.safetensors"
     assert install.resolve_page_link(hf, "huggingface.co") == hf
     with pytest.raises(install.InstallError, match="several versions"):

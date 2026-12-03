@@ -14,7 +14,7 @@
       "CIVITAI_TOKEN": {
         "type": "string",
         "title": "Civitai token",
-        "description": "Optional. Civitai API key the civitai MCP server acts with. Prefer a read-only one."
+        "description": "Optional. Civitai API key the civitai MCP server searches with: results follow that account's browsing level. The server only reads."
       },
       "HF_TOKEN": {
         "type": "string",

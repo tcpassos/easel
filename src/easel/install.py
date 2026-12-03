@@ -35,7 +35,11 @@ import httpx
 ALLOWED_HOSTS: dict[str, str] = {
     "huggingface.co": "HF_TOKEN",
     "civitai.com": "CIVITAI_TOKEN",
+    "civitai.red": "CIVITAI_TOKEN",
 }
+#: Civitai's two sites: the same models, files and accounts. civitai.red also shows
+#: the mature ones, so a link copied from there names that host.
+CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red"})
 EXTENSION = ".safetensors"
 THREADS = 8
 #: Smallest range worth its own connection.
@@ -87,19 +91,20 @@ _CIVITAI_PAGE = re.compile(r"/models/\d+(/[^/]*)?/?$")
 def resolve_page_link(url: str, host: str) -> str:
     """The download link behind a Civitai model page link that names its version.
 
-    `civitai.com/models/<id>/<slug>?modelVersionId=<n>` is the page people copy from
-    the browser; the file is at `/api/download/models/<n>`. A page link without the
+    `civitai.com/models/<id>/<slug>?modelVersionId=<n>` (or the same on civitai.red) is
+    the page people copy from the browser; the file is at `/api/download/models/<n>` of
+    that host. A page link without the
     version is refused: a model has several versions, each a different file.
     """
     parts = urlsplit(url)
-    if host != "civitai.com" or not _CIVITAI_PAGE.match(parts.path):
+    if host not in CIVITAI_HOSTS or not _CIVITAI_PAGE.match(parts.path):
         return url
     version = (parse_qs(parts.query).get("modelVersionId") or [""])[0]
     if not version.isdigit():
         raise InstallError(
             "this is the page of a model, which can have several versions. Give the link "
             "of one version (it has modelVersionId=...) or the file's download link")
-    return f"https://civitai.com/api/download/models/{version}"
+    return f"https://{host}/api/download/models/{version}"
 
 
 _CIVITAI_DOWNLOAD = re.compile(r"/api/download/models/(\d+)/?$")
@@ -107,7 +112,7 @@ _CIVITAI_DOWNLOAD = re.compile(r"/api/download/models/(\d+)/?$")
 
 def civitai_version_of(url: str, host: str) -> int | None:
     """The model version id in a Civitai download link, or None for any other link."""
-    match = _CIVITAI_DOWNLOAD.search(urlsplit(url).path) if host == "civitai.com" else None
+    match = _CIVITAI_DOWNLOAD.search(urlsplit(url).path) if host in CIVITAI_HOSTS else None
     return int(match.group(1)) if match else None
 
 

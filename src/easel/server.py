@@ -500,13 +500,13 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
     `get_guide`. For the model kind (another version or fine-tune of the active image
     model), the download must have the default model's weight layout, or it is
     discarded; a model of another family is refused. Accepts https links to a
-    `.safetensors` file on huggingface.co or civitai.com; never replaces an existing
+    `.safetensors` file on huggingface.co, civitai.com or civitai.red; never replaces an existing
     file. Access tokens come from easel's environment, never from chat. Afterwards
     `list_library` shows the file.
 
     Args:
-        url: The file's link: huggingface.co `.../resolve/...`, a civitai.com download
-            link, or a civitai.com model page link that has `modelVersionId`.
+        url: The file's link: huggingface.co `.../resolve/...`, a civitai.com or
+            civitai.red download link, or a model page link there that has `modelVersionId`.
         kind: A library kind from get_guide, such as `lora` or `model`.
         name: File name to save as, ending in .safetensors. Omit to use the link's name.
     """

@@ -205,6 +205,19 @@ As imagens geradas pelo plugin instalado ficam em
     Código em `src/easel/render/pnginfo.py` e `src/easel/sources.py`. Falta conferir num
     pod que o download pelo chat mantém o bloco e que o Civitai mostra os recursos.
 
+22. **Busca no Civitai pelo servidor oficial rodando localmente.** O
+    servidor hospedado (`mcp.civitai.com`) sempre responde com o nível público e, numa
+    consulta por id, devolve a imagem sem o prompt. O plugin passa a iniciar com `node`
+    o arquivo `vendor/civitai-mcp-server.mjs`, gerado do fork
+    `tcpassos/civitai-mcp-server` (tag `v0.2.0-easel.1`), que acrescenta quatro coisas:
+    `LOCAL_USER_BROWSING_LEVEL` (o nível de navegação da conta dona da chave, sem o
+    cabeçalho `cf-ipcountry` que só o Cloudflare põe), `flatMeta` nas consultas de
+    imagem, `CIVITAI_BROWSE_ONLY` (só as 7 ferramentas de leitura) e chave vazia
+    tratada como ausente. Usa-se `node` e não `npx` porque no Windows o `npx` é um
+    `.cmd`, que um cliente não inicia sem shell. Na imagem do chat o mesmo arquivo roda
+    em HTTP na porta 8767, e o nível da conta só vale com `CIVITAI_ACCOUNT_LEVEL=true`.
+    As correções ainda não foram propostas ao Civitai; se forem aceitas, o fork some.
+
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 

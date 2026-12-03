@@ -48,12 +48,13 @@ changing a package.
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
-| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
+| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
 | `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory |
 
 ## Setup
 
-Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and a running ComfyUI.
+Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and a running ComfyUI. The
+Civitai search server of the plugin also needs [Node](https://nodejs.org/) 20 or newer.
 
 ```bash
 uv sync --extra dev
@@ -97,7 +98,7 @@ All through environment variables.
 | `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets easel identify the files there on Civitai by their hash |
 | `EASEL_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when easel runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as easel's copy |
 | `EASEL_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
-| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and civitai.com (gated or login-only files), and the plugin sends to their MCP servers. Read from the environment only, never taken from chat |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. Read from the environment only, never taken from chat |
 
 ### Remote ComfyUI
 
@@ -204,26 +205,35 @@ and says the rest in plain language.
 
 ## Searching: Civitai and Hugging Face
 
-easel installs a file from a link; it does not search. The plugin registers the two
-sites' own MCP servers for that (`.mcp.json`, servers `civitai` and `huggingface`), each
-with a skill that tells the agent how to find a file, show examples and hand the link
-to `install_file`.
+easel installs a file from a link; it does not search. The plugin registers one MCP
+server per site for that (`.mcp.json`, servers `civitai` and `huggingface`), each with a
+skill that tells the agent how to find a file, show examples and hand the link to
+`install_file`.
 
 | Server | What the agent does with it | Token |
 |---|---|---|
-| `civitai` (`https://mcp.civitai.com/mcp`) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN` |
+| `civitai` (`vendor/civitai-mcp-server.mjs`, run with node) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN` |
 | `huggingface` (`https://huggingface.co/mcp`) | Read a repository's card and list its files | `HF_TOKEN` |
 
-Both work without a token. With one, set in your environment, the server also acts as
-your account. The skills use these servers only to read, but the servers offer more:
-Civitai's can post, comment and send messages, Hugging Face's can create repositories
-and run jobs. Nothing in the plugin can switch those tools off, so leave your agent
-asking before it calls a tool it has not used, or leave the token unset.
+Both work without a token.
+
+The Civitai server is Civitai's own, built into one file from a small fork (see
+[vendor/README.md](vendor/README.md)) and started on your machine. It offers only the
+seven tools that search and read: the ones that post, comment and send messages are
+not there. With `CIVITAI_TOKEN` set, results follow the browsing level saved in that
+account, mature content included when the account allows it; without a token they are
+what anyone sees.
+
+Hugging Face's is its hosted server. With a token it also acts as your account, and it
+offers more than the skill uses (it can create repositories and run jobs). Nothing in
+the plugin can switch those tools off, so leave your agent asking before it calls a
+tool it has not used, or leave `HF_TOKEN` unset.
 
 Each skill folder also has an `integration.json` (the tools the skill needs, the token
 variable, starter prompts). The chat image
 ([comfyui-cloud-chat](https://github.com/tcpassos/comfyui-docker/tree/master/chat))
-reads it to register the same server limited to those tools.
+reads it to register the same server limited to those tools, and runs the Civitai one
+inside the pod.
 
 ## License
 

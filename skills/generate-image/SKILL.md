@@ -87,7 +87,7 @@ its id, call `list_generations`, then `get_generation` with that id.
 
 ### Installing a LoRA from a link
 
-When the user gives a link to a LoRA (huggingface.co or civitai.com) and asks to use or
+When the user gives a link to a LoRA (huggingface.co, civitai.com or civitai.red) and asks to use or
 install it:
 
 1. **Check it fits the active image model.** A LoRA works only with the model it was
