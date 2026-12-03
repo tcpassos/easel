@@ -62,6 +62,9 @@ library:
   model:
     folder: diffusion_models
     param: model
+    # The default model's version on Civitai, so an image can be linked to it there.
+    civitai_versions:
+      anima-turbo-v1.1.safetensors: 3263843
   lora:
     folder: loras
     param: loras

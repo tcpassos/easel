@@ -8,6 +8,8 @@ a generation survives a server restart and can be re-rendered later from its inp
 from __future__ import annotations
 
 import json
+import logging
+import os
 import random
 import secrets
 import time
@@ -17,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from easel.modelpkg import ModelPackage, PackageError
-from easel.render import library, slots
+from easel.render import library, pnginfo, slots
 from easel.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -26,6 +28,7 @@ from easel.render.client import (
 )
 
 OPERATION = "generate"
+logger = logging.getLogger(__name__)
 
 
 class RenderInputError(ValueError):
@@ -49,6 +52,9 @@ class Generation(BaseModel):
     height: int
     params: dict[str, Any] = Field(default_factory=dict)
     images: list[str] = Field(default_factory=list)  # absolute paths
+    #: Text for the image's `parameters` chunk, naming the Civitai resources the
+    #: render used. None when none of its files is a known Civitai version.
+    parameters: str | None = None
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 
@@ -198,8 +204,12 @@ def load_generation(generations_dir: Path, generation_id: str) -> Generation | N
 async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *, prompt: str,
                 negative_prompt: str | None = None, seed: int | None = None,
                 size: str | None = None, params: dict[str, Any] | None = None,
-                scene: str | None = None) -> Generation:
-    """Submit a generation to ComfyUI and persist it as "running"."""
+                scene: str | None = None,
+                civitai_version: pnginfo.VersionLookup | None = None) -> Generation:
+    """Submit a generation to ComfyUI and persist it as "running".
+
+    `civitai_version` says which Civitai model version a (folder, file) is. With it,
+    the generation keeps the `parameters` text that `finish` writes into the image."""
     used_seed = random_seed() if seed is None else int(seed)
     graph, resolved = build_graph(pkg, prompt=prompt, negative_prompt=negative_prompt,
                                   seed=used_seed, size=size, params=params)
@@ -212,8 +222,34 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
         scene=(scene or "").strip() or None,
         seed=used_seed, size=resolved["size"], width=resolved["width"],
         height=resolved["height"], params=resolved["params"])
+    if civitai_version is not None:
+        gen.parameters = pnginfo.parameters_text(
+            pkg, graph, prompt=prompt, negative_prompt=gen.negative_prompt, seed=used_seed,
+            width=gen.width, height=gen.height, params=gen.params, lookup=civitai_version)
     save_generation(generations_dir, gen)
     return gen
+
+
+def _rewrite_output(output_dir: Path, ref: dict, data: bytes) -> None:
+    """Replace the file ComfyUI saved for `ref` with `data`, in one step.
+
+    Only a file ComfyUI reported as an output, inside `output_dir`. A failure is
+    logged and the file stays as ComfyUI wrote it."""
+    if ref.get("type", "output") != "output":
+        return
+    try:
+        root = output_dir.resolve()
+        target = (root / (ref.get("subfolder") or "") / ref["filename"]).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            return
+        part = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
+        try:
+            part.write_bytes(data)
+            os.replace(part, target)
+        finally:
+            part.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("could not add the metadata to %s: %s", ref.get("filename"), exc)
 
 
 _NO_IMAGE = (
@@ -223,11 +259,15 @@ _NO_IMAGE = (
 
 
 async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, images_dir: Path,
-                 *, timeout: float, poll: float = 1.0) -> Generation:
+                 *, timeout: float, poll: float = 1.0,
+                 output_dir: Path | None = None) -> Generation:
     """Wait up to `timeout` seconds for a running generation and collect its images.
 
     Returns the generation unchanged (still "running") if the budget runs out — call again
-    to keep waiting. A finished or failed generation is returned as-is."""
+    to keep waiting. A finished or failed generation is returned as-is.
+
+    A generation with `parameters` gets that text written into its PNG files: the copy
+    saved here, and ComfyUI's own file when `output_dir` is its output folder."""
     if gen.status != "running":
         return gen
     try:
@@ -248,6 +288,11 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     images_dir.mkdir(parents=True, exist_ok=True)
     for index, ref in enumerate(refs):
         data = await client.download(ref)
+        if gen.parameters:
+            tagged = pnginfo.embed(data, gen.parameters)
+            if tagged is not data and output_dir is not None:
+                _rewrite_output(output_dir, ref, tagged)
+            data = tagged
         suffix = Path(ref["filename"]).suffix.lower() or ".png"
         name = f"{gen.id}{suffix}" if index == 0 else f"{gen.id}_{index}{suffix}"
         target = images_dir / name

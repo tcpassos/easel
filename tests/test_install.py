@@ -197,6 +197,7 @@ def test_civitai_name_comes_from_content_disposition(tmp_path):
     done = install.install("https://civitai.com/api/download/models/123", tmp_path,
                            name=None, max_bytes=2**30, transport=httpx.MockTransport(full))
     assert done.name == "Neon_Glow.safetensors"
+    assert done.civitai_version == 123
     assert (tmp_path / done.name).read_bytes() == body
 
 

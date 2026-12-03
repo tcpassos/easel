@@ -1,0 +1,201 @@
+"""Civitai resources in a generated image: the source record, the text, the PNG chunk."""
+from __future__ import annotations
+
+import io
+import json
+
+import httpx
+import pytest
+from PIL import Image
+
+from easel import install, server, sources
+from easel.modelpkg import load_package
+from easel.render import generate as gen_mod
+from easel.render import pnginfo
+from easel.render.client import ComfyClient
+from easel.settings import PROJECT_ROOT
+
+ANIMA = PROJECT_ROOT / "models" / "anima"
+DEFAULT_MODEL = "anima-turbo-v1.1.safetensors"
+DEFAULT_VERSION = 3263843
+
+
+def _png(text: dict[str, str] | None = None) -> bytes:
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    for key, value in (text or {}).items():
+        info.add_text(key, value)
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 40, 90)).save(buffer, format="PNG", pnginfo=info)
+    return buffer.getvalue()
+
+
+def _read(data: bytes) -> tuple[dict, bytes]:
+    image = Image.open(io.BytesIO(data))
+    image.load()
+    return dict(image.text), image.tobytes()
+
+
+# ----- the chunk -----
+
+def test_the_text_is_added_and_the_pixels_stay():
+    original = _png({"prompt": '{"1": {}}'})
+    tagged = pnginfo.embed(original, "a cat\nSteps: 8, Seed: 1")
+    text, pixels = _read(tagged)
+    assert text == {"prompt": '{"1": {}}', "parameters": "a cat\nSteps: 8, Seed: 1"}
+    assert pixels == _read(original)[1]
+    # No `workflow` chunk: ComfyUI still opens the image from its graph.
+    assert "workflow" not in text
+
+
+def test_text_outside_latin1_is_kept():
+    text, _ = _read(pnginfo.embed(_png(), "猫, 1girl\nSteps: 8"))
+    assert text["parameters"] == "猫, 1girl\nSteps: 8"
+
+
+def test_an_earlier_text_is_replaced():
+    tagged = pnginfo.embed(pnginfo.embed(_png(), "old"), "new")
+    assert _read(tagged)[0] == {"parameters": "new"}
+
+
+@pytest.mark.parametrize("data", [b"", b"not a png", b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\xffIHDR"])
+def test_bytes_that_are_not_a_png_come_back_untouched(data):
+    assert pnginfo.embed(data, "x") is data
+
+
+# ----- where a file came from -----
+
+def test_a_civitai_download_link_names_its_version():
+    assert install.civitai_version_of(
+        "https://civitai.com/api/download/models/3415563", "civitai.com") == 3415563
+    assert install.civitai_version_of(
+        "https://huggingface.co/u/r/resolve/main/a.safetensors", "huggingface.co") is None
+
+
+def test_the_source_of_a_file_is_remembered(tmp_path):
+    data, models = tmp_path / "data", tmp_path / "models"
+    assert sources.civitai_version(data, "loras", "neon.safetensors") is None
+    sources.record(data, "loras", "neon.safetensors", civitai_version=42, size=3)
+    assert sources.civitai_version(data, "loras", "neon.safetensors") == 42
+    assert sources.civitai_version(data, "loras", "other.safetensors") is None
+    # On a shared disk, a file of that name and another size is another file.
+    (models / "loras").mkdir(parents=True)
+    (models / "loras" / "neon.safetensors").write_bytes(b"abc")
+    assert sources.civitai_version(data, "loras", "neon.safetensors", models_dir=models) == 42
+    (models / "loras" / "neon.safetensors").write_bytes(b"abcdef")
+    assert sources.civitai_version(data, "loras", "neon.safetensors", models_dir=models) is None
+
+
+@pytest.mark.asyncio
+async def test_install_file_records_a_civitai_download(monkeypatch, tmp_path):
+    models = tmp_path / "comfy-models"
+    (models / "loras").mkdir(parents=True)
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_package", None)
+
+    class Client:
+        async def model_files(self, folder):
+            return ["neon.safetensors"]
+
+    def fake_install(url, folder, **kwargs):
+        (folder / "neon.safetensors").write_bytes(b"abc")
+        return install.Installed(name="neon.safetensors", path=folder / "neon.safetensors",
+                                 size=3, civitai_version=install.civitai_version_of(
+                                     url, "civitai.com"))
+
+    monkeypatch.setattr(server, "_client", lambda: Client())
+    monkeypatch.setattr(server.install_mod, "install", fake_install)
+    report = json.loads(await server.install_file("https://civitai.com/api/download/models/42"))
+    assert report["status"] == "installed", report
+    lookup = server._civitai_lookup(server.package())
+    assert lookup("loras", "neon.safetensors") == 42
+    # The package's own default model is known without any download.
+    assert lookup("diffusion_models", DEFAULT_MODEL) == DEFAULT_VERSION
+    assert lookup("loras", "other.safetensors") is None
+
+
+def test_the_anima_package_names_its_default_model_on_civitai():
+    entry = load_package(ANIMA).library["model"]
+    assert entry.civitai_versions == {DEFAULT_MODEL: DEFAULT_VERSION}
+
+
+# ----- a render -----
+
+class FakeComfy:
+    def __init__(self) -> None:
+        self.submitted: list[dict] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/prompt":
+            self.submitted.append(json.loads(request.content))
+            return httpx.Response(200, json={"prompt_id": "pid-1", "node_errors": {}})
+        if path == "/history/pid-1":
+            return httpx.Response(200, json={"pid-1": {
+                "status": {"status_str": "success", "completed": True},
+                "outputs": {"9": {"images": [
+                    {"filename": "easel_00001_.png", "subfolder": "", "type": "output"}]}}}})
+        if path == "/view":
+            return httpx.Response(200, content=_png({"prompt": "{}"}))
+        return httpx.Response(404)
+
+
+def _lookup(known: dict[tuple[str, str], int]):
+    return lambda folder, name: known.get((folder, name))
+
+
+async def _render(tmp_path, known, **kwargs):
+    client = ComfyClient("http://comfy.test", transport=httpx.MockTransport(FakeComfy()))
+    gens, images = tmp_path / "generations", tmp_path / "images"
+    gen = await gen_mod.start(client, load_package(ANIMA), gens, prompt="1girl, solo",
+                              negative_prompt="blurry", seed=7,
+                              civitai_version=_lookup(known), **kwargs)
+    output = tmp_path / "output"
+    output.mkdir()
+    (output / "easel_00001_.png").write_bytes(_png({"prompt": "{}"}))
+    gen = await gen_mod.finish(client, gen, gens, images, timeout=5.0, poll=0.0,
+                               output_dir=output)
+    return gen, output / "easel_00001_.png"
+
+
+@pytest.mark.asyncio
+async def test_an_image_names_the_civitai_resources_it_used(tmp_path):
+    known = {("diffusion_models", DEFAULT_MODEL): DEFAULT_VERSION,
+             ("loras", "neon.safetensors"): 42}
+    gen, in_output = await _render(tmp_path, known, params={
+        "loras": [{"name": "neon.safetensors", "strength": 0.8},
+                  {"name": "unknown.safetensors", "strength": 1.0}]})
+
+    assert gen.parameters == (
+        "1girl, solo\n"
+        "Negative prompt: blurry\n"
+        "Steps: 10, Sampler: er_sde, Schedule type: simple, CFG scale: 1.0, Seed: 7, "
+        "Size: 896x1152, Civitai resources: "
+        '[{"type":"checkpoint","modelVersionId":3263843},'
+        '{"type":"lora","weight":0.8,"modelVersionId":42}]')
+    # easel's copy and the file ComfyUI saved carry the same text, next to the graph.
+    for path in (gen.images[0], in_output):
+        text, _ = _read(open(path, "rb").read())
+        assert text == {"prompt": "{}", "parameters": gen.parameters}
+
+
+@pytest.mark.asyncio
+async def test_an_image_with_no_known_resource_is_left_as_comfyui_saved_it(tmp_path):
+    gen, in_output = await _render(tmp_path, {})
+    assert gen.parameters is None
+    assert open(gen.images[0], "rb").read() == in_output.read_bytes() == _png({"prompt": "{}"})
+
+
+@pytest.mark.asyncio
+async def test_a_file_outside_the_output_folder_is_never_written(tmp_path):
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"keep")
+    gen_mod._rewrite_output(tmp_path / "output", {"filename": "../secret.png", "type": "output"},
+                            b"new")
+    (tmp_path / "output").mkdir()
+    gen_mod._rewrite_output(tmp_path / "output", {"filename": "../secret.png", "type": "output"},
+                            b"new")
+    assert outside.read_bytes() == b"keep"

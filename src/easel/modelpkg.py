@@ -100,6 +100,10 @@ class LibraryEntry(BaseModel):
     param: str
     strength_default: float = 1.0
     insert: LoaderInsert | None = None
+    #: File name -> Civitai model version id, for files the package's own config
+    #: installs (its default model). Files installed by `install_file` are recorded
+    #: by easel itself. Used to link a generated image to its resources on Civitai.
+    civitai_versions: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _folder_is_one_segment(self) -> LibraryEntry:

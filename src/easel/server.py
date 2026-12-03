@@ -12,11 +12,12 @@ import json
 import logging
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from easel import choices, connection, images
+from easel import choices, connection, images, sources
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
@@ -213,9 +214,10 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         client = _client()
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
-                                  params=merged or None, scene=scene)
+                                  params=merged or None, scene=scene,
+                                  civitai_version=_civitai_lookup(pkg))
         gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
-                                   timeout=cfg.render_wait)
+                                   timeout=cfg.render_wait, output_dir=_shared_output_dir())
     except (ComfyError, PackageError, RenderInputError) as exc:
         return _fail(exc)
     return _report(gen)
@@ -232,7 +234,7 @@ async def get_generation(generation_id: str) -> list[Any]:
         return _fail(LookupError(f"no generation with id '{generation_id}'"))
     try:
         gen = await gen_mod.finish(_client(), gen, cfg.generations_dir, cfg.images_dir,
-                                   timeout=cfg.render_wait)
+                                   timeout=cfg.render_wait, output_dir=_shared_output_dir())
     except ComfyError as exc:
         return _fail(exc)
     return _report(gen, with_inputs=True)
@@ -401,6 +403,34 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50) -> 
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
+def _shares_disk() -> bool:
+    """True unless `connect` pointed easel at another ComfyUI than the one on its disk."""
+    url, source = comfyui_url()
+    return source != "connect" or url.rstrip("/") == settings().comfyui_url.rstrip("/")
+
+
+def _shared_output_dir() -> Path | None:
+    """ComfyUI's output folder, when easel can write the image it saved there."""
+    root = settings().comfyui_output_dir
+    return root if root is not None and root.is_dir() and _shares_disk() else None
+
+
+def _civitai_lookup(pkg: ModelPackage):
+    """(folder, file) -> the Civitai model version that file is, or None.
+
+    A file `install_file` downloaded from Civitai is known from its link; a file the
+    package's own config installs is known when the package names its version."""
+    cfg = settings()
+    declared = {(entry.folder, name): version for entry in pkg.library.values()
+                for name, version in entry.civitai_versions.items()}
+    models_dir = cfg.comfyui_models_dir if _shares_disk() else None
+
+    def lookup(folder: str, name: str) -> int | None:
+        recorded = sources.civitai_version(cfg.data_dir, folder, name, models_dir=models_dir)
+        return recorded if recorded is not None else declared.get((folder, name))
+    return lookup
+
+
 def _install_unavailable() -> str | None:
     """Why `install_file` cannot run here, or None when it can."""
     cfg = settings()
@@ -411,8 +441,8 @@ def _install_unavailable() -> str | None:
                 "the ComfyUI machine instead.")
     if not root.is_dir():
         return f"EASEL_COMFYUI_MODELS_DIR ({root}) is not a folder on this machine."
-    url, source = comfyui_url()
-    if source == "connect" and url.rstrip("/") != cfg.comfyui_url.rstrip("/"):
+    if not _shares_disk():
+        url, _ = comfyui_url()
         return (f"easel is connected to {url}, not to the ComfyUI that shares its disk "
                 f"({cfg.comfyui_url}). A file written here would not reach it.")
     return None
@@ -464,6 +494,9 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
     except Exception as exc:  # network errors and the like
         logger.exception("install_file failed")
         return _fail(exc)[0]
+    if done.civitai_version is not None:
+        sources.record(cfg.data_dir, entry.folder, done.name,
+                       civitai_version=done.civitai_version, size=done.size)
     report: dict[str, Any] = {
         "status": "installed", "kind": kind, "folder": entry.folder, "param": entry.param,
         "file": done.name, "size_mb": round(done.size / 2**20, 1),

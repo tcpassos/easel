@@ -95,6 +95,7 @@ All through environment variables.
 | `EASEL_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
 | `EASEL_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
 | `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`; unset, it answers that it is not available |
+| `EASEL_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when easel runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as easel's copy |
 | `EASEL_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and civitai.com (gated or login-only files), and the plugin sends to their MCP servers. Read from the environment only, never taken from chat |
 
@@ -164,6 +165,25 @@ node, or an empty guide stops the server with a message naming the problem.
 
 To use your own workflow, replace `generate.json`, point the slots at the nodes that
 hold each literal value, and run `check_environment`.
+
+### Civitai resources in the image
+
+ComfyUI writes the graph into every PNG, and Civitai reads the prompt and the settings
+from it. The graph only has file names, so easel adds a `parameters` text chunk that
+names the Civitai model version of each file it knows: a file `install_file` downloaded
+from Civitai (recorded in `sources.json` in the data directory), and a file the package
+declares:
+
+```yaml
+library:
+  model:
+    civitai_versions:
+      anima-turbo-v1.1.safetensors: 3263843   # the id in the file's Civitai download link
+```
+
+Upload such an image to Civitai and it shows the model and the LoRAs as linked
+resources. The graph stays in the image, so it still opens in ComfyUI. An image with no
+known file is left as ComfyUI saved it.
 
 ## Tags: the mcp-danbooru server
 

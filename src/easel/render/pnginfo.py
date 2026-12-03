@@ -1,0 +1,116 @@
+"""The `parameters` text of an image, so Civitai links it to the resources it used.
+
+ComfyUI writes the graph into every PNG it saves, and Civitai reads the prompt and the
+settings from it. What the graph cannot say is which Civitai model a file is: it only
+has file names. Civitai takes that from a `parameters` text chunk in the format of
+Automatic1111, ending in `Civitai resources: [{"type", "weight", "modelVersionId"}]`.
+An image with that chunk and no `workflow` chunk still opens in ComfyUI from its graph.
+
+The text is written only when at least one file of the render has a known Civitai
+version, and only into PNG files. The pixels are not touched.
+"""
+from __future__ import annotations
+
+import json
+import struct
+import zlib
+from collections.abc import Callable
+from typing import Any
+
+from easel.modelpkg import ModelPackage
+
+KEYWORD = "parameters"
+_PNG = b"\x89PNG\r\n\x1a\n"
+#: (folder, file name) -> Civitai model version id, or None when it is not known.
+VersionLookup = Callable[[str, str], "int | None"]
+
+
+def _sampler(graph: dict) -> dict[str, Any]:
+    """Inputs of the node that samples: the one with steps, cfg and a sampler name."""
+    for node in graph.values():
+        inputs = node.get("inputs") if isinstance(node, dict) else None
+        if isinstance(inputs, dict) and {"steps", "cfg", "sampler_name"} <= inputs.keys():
+            return inputs
+    return {}
+
+
+def resources(pkg: ModelPackage, params: dict[str, Any], lookup: VersionLookup) -> list[dict]:
+    """The files of this render that are a known Civitai model version."""
+    found: list[dict] = []
+    for kind, entry in pkg.library.items():
+        value = params.get(entry.param)
+        if entry.insert is None:
+            items = [{"name": value}] if isinstance(value, str) and value else []
+        else:
+            items = value if isinstance(value, list) else []
+        for item in items:
+            version = lookup(entry.folder, item["name"])
+            if version is None:
+                continue
+            resource: dict[str, Any] = {"type": "lora" if entry.insert is not None else "checkpoint"}
+            if "strength" in item:
+                resource["weight"] = item["strength"]
+            resource["modelVersionId"] = version
+            found.append(resource)
+    return found
+
+
+def parameters_text(pkg: ModelPackage, graph: dict, *, prompt: str, negative_prompt: str | None,
+                    seed: int, width: int, height: int, params: dict[str, Any],
+                    lookup: VersionLookup) -> str | None:
+    """The `parameters` text for one render, or None when there is nothing to link."""
+    used = resources(pkg, params, lookup)
+    sampler = _sampler(graph)
+    if not used or not sampler:
+        return None
+    details = [f"Steps: {sampler['steps']}", f"Sampler: {sampler['sampler_name']}"]
+    if sampler.get("scheduler"):
+        details.append(f"Schedule type: {sampler['scheduler']}")
+    details += [f"CFG scale: {sampler['cfg']}", f"Seed: {seed}", f"Size: {width}x{height}",
+                "Civitai resources: " + json.dumps(used, separators=(",", ":"))]
+    lines = [prompt.strip()]
+    if negative_prompt and negative_prompt.strip():
+        lines.append(f"Negative prompt: {negative_prompt.strip()}")
+    lines.append(", ".join(details))
+    return "\n".join(lines)
+
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def _text_chunk(keyword: str, text: str) -> bytes:
+    key = keyword.encode("latin-1")
+    try:
+        return _chunk(b"tEXt", key + b"\x00" + text.encode("latin-1"))
+    except UnicodeEncodeError:
+        # iTXt: keyword, no compression, no language, no translated keyword, UTF-8 text.
+        return _chunk(b"iTXt", key + b"\x00\x00\x00\x00\x00" + text.encode("utf-8"))
+
+
+def embed(data: bytes, text: str, keyword: str = KEYWORD) -> bytes:
+    """`data` with a text chunk `keyword` holding `text`, replacing one of that name.
+
+    Bytes that are not a well-formed PNG are returned as they came.
+    """
+    if not data.startswith(_PNG):
+        return data
+    out, pos, placed = [_PNG], len(_PNG), False
+    try:
+        while pos < len(data):
+            length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+            end = pos + 12 + length
+            if end > len(data):
+                return data
+            chunk = data[pos:end]
+            pos = end
+            if kind in (b"tEXt", b"iTXt") and chunk[8:8 + length].split(b"\x00", 1)[0] == \
+                    keyword.encode("latin-1"):
+                continue
+            out.append(chunk)
+            if kind == b"IHDR" and not placed:
+                out.append(_text_chunk(keyword, text))
+                placed = True
+    except struct.error:
+        return data
+    return b"".join(out) if placed else data

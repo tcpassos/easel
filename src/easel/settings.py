@@ -48,6 +48,9 @@ class PluginSettings:
     #: ComfyUI's `models` folder as easel sees it, when both share a disk (e.g.
     #: /workspace/models in easel-stack). Unset, `install_file` is not available.
     comfyui_models_dir: Path | None = None
+    #: ComfyUI's `output` folder as easel sees it, when both share a disk. When set,
+    #: the image ComfyUI saved there gets the same Civitai metadata as easel's copy.
+    comfyui_output_dir: Path | None = None
     #: Largest file `install_file` downloads, in MB.
     install_max_mb: int = 8192
 
@@ -74,5 +77,6 @@ def load_settings() -> PluginSettings:
         http_token=os.environ.get("EASEL_HTTP_TOKEN", "").strip(),
         public_url=os.environ.get("EASEL_PUBLIC_URL", "").strip().rstrip("/"),
         comfyui_models_dir=_optional_path("EASEL_COMFYUI_MODELS_DIR"),
+        comfyui_output_dir=_optional_path("EASEL_COMFYUI_OUTPUT_DIR"),
         install_max_mb=int(os.environ.get("EASEL_INSTALL_MAX_MB", "8192")),
     )

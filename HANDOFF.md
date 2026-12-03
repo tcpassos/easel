@@ -77,7 +77,9 @@ data/                                          ignorado pelo git (imagens, datas
 `EASEL_COMFYUI_URL` (padrão `http://127.0.0.1:8188`), `EASEL_COMFYUI_AUTH` (valor do
 cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
 `EASEL_MODEL` (padrão `anima`), `EASEL_MODELS_DIR`, `EASEL_DATA_DIR`,
-`EASEL_RENDER_WAIT` (padrão 100 segundos).
+`EASEL_RENDER_WAIT` (padrão 100 segundos), `EASEL_COMFYUI_MODELS_DIR` e
+`EASEL_COMFYUI_OUTPUT_DIR` (pastas `models` e `output` do ComfyUI, quando o easel está
+no mesmo disco).
 
 ## 3. Para continuar em outra máquina
 
@@ -187,6 +189,17 @@ As imagens geradas pelo plugin instalado ficam em
     ambiente no cabeçalho. O plugin passa a ter a busca, e a imagem do chat lê as
     mesmas pastas do easel instalado em `EASEL_REF`. No plugin não há lista de
     ferramentas permitidas: os servidores expõem também as de escrita.
+
+21. **Recursos do Civitai na imagem** (sem commit ainda). O PNG ganha um bloco de texto
+    `parameters` no formato do Automatic1111, terminado em `Civitai resources: [...]`,
+    que é de onde o Civitai tira os recursos vinculados (o grafo do ComfyUI só tem nomes
+    de arquivo). O id da versão vem de dois lugares: `sources.json` na pasta de dados,
+    gravado pelo `install_file` quando o link é do Civitai, e `civitai_versions` no
+    `model.yaml`, para o modelo padrão do pacote. O bloco vai na cópia do easel e, com
+    `EASEL_COMFYUI_OUTPUT_DIR`, também no arquivo que o ComfyUI salvou em `output`. Não
+    se grava bloco `workflow`: com ele o ComfyUI deixaria de abrir a imagem pelo grafo.
+    Código em `src/easel/render/pnginfo.py` e `src/easel/sources.py`. Falta conferir num
+    pod que o download pelo chat mantém o bloco e que o Civitai mostra os recursos.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS

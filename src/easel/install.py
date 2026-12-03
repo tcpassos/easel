@@ -57,6 +57,8 @@ class Installed:
     name: str
     path: Path
     size: int
+    #: The Civitai model version this file is, when the link was a Civitai one.
+    civitai_version: int | None = None
 
 
 def check_url(url: str) -> tuple[str, str]:
@@ -98,6 +100,15 @@ def resolve_page_link(url: str, host: str) -> str:
             "this is the page of a model, which can have several versions. Give the link "
             "of one version (it has modelVersionId=...) or the file's download link")
     return f"https://civitai.com/api/download/models/{version}"
+
+
+_CIVITAI_DOWNLOAD = re.compile(r"/api/download/models/(\d+)/?$")
+
+
+def civitai_version_of(url: str, host: str) -> int | None:
+    """The model version id in a Civitai download link, or None for any other link."""
+    match = _CIVITAI_DOWNLOAD.search(urlsplit(url).path) if host == "civitai.com" else None
+    return int(match.group(1)) if match else None
 
 
 def sanitize_name(raw: str) -> str:
@@ -379,4 +390,5 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             _place(part, dest)
         finally:
             part.unlink(missing_ok=True)
-    return Installed(name=name, path=dest, size=probe.size)
+    return Installed(name=name, path=dest, size=probe.size,
+                     civitai_version=civitai_version_of(url, host))
