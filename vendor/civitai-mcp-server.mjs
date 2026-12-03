@@ -29472,7 +29472,7 @@ var require_dist = __commonJS({
 
 // dist/index.js
 var import_express = __toESM(require_express2(), 1);
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -49535,7 +49535,17 @@ async function main() {
     await startHttp();
   }
 }
-var isEntrypoint = process.argv[1] !== void 0 && import.meta.url === pathToFileURL(process.argv[1]).href;
+function isEntryScript(script) {
+  if (script === void 0)
+    return false;
+  let real = script;
+  try {
+    real = realpathSync(script);
+  } catch {
+  }
+  return import.meta.url === pathToFileURL(real).href;
+}
+var isEntrypoint = isEntryScript(process.argv[1]);
 if (isEntrypoint) {
   main().catch((err) => {
     process.stderr.write(`Fatal: ${err instanceof Error ? err.stack ?? err.message : String(err)}
