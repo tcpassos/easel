@@ -21,7 +21,7 @@ from easel import choices, connection, images, sources
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
-from easel.render import library
+from easel.render import library, pnginfo
 from easel.render.client import ComfyClient, ComfyError, ComfyUnauthorized
 from easel.render.generate import Generation, RenderInputError
 from easel.settings import PluginSettings, load_settings
@@ -214,10 +214,10 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         client = _client()
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
-                                  params=merged or None, scene=scene,
-                                  civitai_version=_civitai_lookup(pkg))
+                                  params=merged or None, scene=scene)
+        _identify_files(pkg, gen.params)
         gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
-                                   timeout=cfg.render_wait, output_dir=_shared_output_dir())
+                                   timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError) as exc:
         return _fail(exc)
     return _report(gen)
@@ -234,7 +234,7 @@ async def get_generation(generation_id: str) -> list[Any]:
         return _fail(LookupError(f"no generation with id '{generation_id}'"))
     try:
         gen = await gen_mod.finish(_client(), gen, cfg.generations_dir, cfg.images_dir,
-                                   timeout=cfg.render_wait, output_dir=_shared_output_dir())
+                                   timeout=cfg.render_wait, **_tagging())
     except ComfyError as exc:
         return _fail(exc)
     return _report(gen, with_inputs=True)
@@ -429,6 +429,48 @@ def _civitai_lookup(pkg: ModelPackage):
         recorded = sources.civitai_version(cfg.data_dir, folder, name, models_dir=models_dir)
         return recorded if recorded is not None else declared.get((folder, name))
     return lookup
+
+
+#: Lookups by hash still running, by (folder, file).
+_identifying: dict[tuple[str, str], asyncio.Task] = {}
+#: Longest a finished render waits for those lookups before it is saved without them.
+IDENTIFY_GRACE = 5.0
+
+
+def _identify_files(pkg: ModelPackage, params: dict[str, Any]) -> None:
+    """Start asking Civitai, by hash, about the files of a render easel knows nothing of.
+
+    Runs beside the render. Only when easel can read ComfyUI's files, and never for a
+    file with a recorded answer or one the package names itself."""
+    cfg = settings()
+    if cfg.comfyui_models_dir is None or not _shares_disk():
+        return
+    lookup = _civitai_lookup(pkg)
+    for folder, item, _ in pnginfo.files(pkg, params):
+        key = (folder, item["name"])
+        if key in _identifying or lookup(*key) is not None or sources.is_known(
+                cfg.data_dir, *key, models_dir=cfg.comfyui_models_dir):
+            continue
+        task = asyncio.create_task(asyncio.to_thread(
+            sources.identify, cfg.data_dir, cfg.comfyui_models_dir, *key))
+        _identifying[key] = task
+        task.add_done_callback(lambda _, key=key: _identifying.pop(key, None))
+
+
+async def _settle() -> None:
+    running = list(_identifying.values())
+    if running:
+        await asyncio.wait(running, timeout=IDENTIFY_GRACE)
+
+
+def _tagging(pkg: ModelPackage | None = None) -> dict[str, Any]:
+    """What `finish` needs to write the Civitai resources into the image."""
+    try:
+        pkg = pkg or package()
+    except PackageError:
+        return {}
+    return {"pkg": pkg, "civitai_version": _civitai_lookup(pkg), "settle": _settle,
+            "output_dir": _shared_output_dir()}
 
 
 def _install_unavailable() -> str | None:

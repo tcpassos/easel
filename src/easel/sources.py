@@ -1,16 +1,29 @@
-"""Where an installed file came from, for the files `install_file` downloaded.
+"""Which Civitai model version an installed file is.
 
-A file from Civitai is one version of a model there. Its version id is kept in a small
-file in the data directory, like `choices.py`, so a render can say which Civitai
-resources it used (see `render/pnginfo.py`). The file's size is kept with it: a file of
-the same name and another size is a different file, and its record no longer applies.
+A file from Civitai is one version of a model there. easel learns the version id in two
+ways: from the link, when `install_file` downloaded the file, and from the file's
+SHA-256, which Civitai can look up, for a file that was already on the disk. Either way
+the answer is kept in a small file in the data directory, like `choices.py`, so a render
+can say which Civitai resources it used (see `render/pnginfo.py`).
+
+The file's size is kept with the answer (and its modification time, when easel read the
+file itself): a file of the same name that differs is another file, and the record no
+longer applies. "Civitai does not know this file" is an answer too, and is kept.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import threading
 from pathlib import Path
 
+import httpx
+
 FILE_NAME = "sources.json"
+BY_HASH = "https://civitai.com/api/v1/model-versions/by-hash/"
+logger = logging.getLogger(__name__)
+_lock = threading.Lock()
 
 
 def _key(folder: str, name: str) -> str:
@@ -28,12 +41,38 @@ def _read(data_dir: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _write(data_dir: Path, key: str, entry: dict) -> None:
+    with _lock:
+        data = _read(data_dir)
+        data[key] = entry
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / FILE_NAME).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _entry(data_dir: Path, folder: str, name: str, models_dir: Path | None) -> dict | None:
+    """The record for `folder/name`, unless the file on the disk is no longer that file."""
+    entry = _read(data_dir).get(_key(folder, name))
+    if not isinstance(entry, dict):
+        return None
+    if models_dir is not None:
+        try:
+            stat = (models_dir / folder / name).stat()
+        except OSError:
+            return entry
+        if stat.st_size != entry.get("size") or entry.get("mtime", stat.st_mtime_ns) != stat.st_mtime_ns:
+            return None
+    return entry
+
+
 def record(data_dir: Path, folder: str, name: str, *, civitai_version: int, size: int) -> None:
     """Remember that `folder/name` is the Civitai model version `civitai_version`."""
-    data = _read(data_dir)
-    data[_key(folder, name)] = {"civitai_version": int(civitai_version), "size": int(size)}
-    data_dir.mkdir(parents=True, exist_ok=True)
-    (data_dir / FILE_NAME).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    _write(data_dir, _key(folder, name),
+           {"civitai_version": int(civitai_version), "size": int(size)})
+
+
+def is_known(data_dir: Path, folder: str, name: str, *, models_dir: Path | None = None) -> bool:
+    """True when there is an answer for `folder/name`, a version or "not on Civitai"."""
+    return _entry(data_dir, folder, name, models_dir) is not None
 
 
 def civitai_version(data_dir: Path, folder: str, name: str, *,
@@ -43,14 +82,44 @@ def civitai_version(data_dir: Path, folder: str, name: str, *,
     With `models_dir` (ComfyUI's models folder on a shared disk), a file that is there
     with another size than the recorded one gets None.
     """
-    entry = _read(data_dir).get(_key(folder, name))
-    if not isinstance(entry, dict) or not isinstance(entry.get("civitai_version"), int):
-        return None
-    if models_dir is not None:
-        path = models_dir / folder / name
-        try:
-            if path.is_file() and path.stat().st_size != entry.get("size"):
+    entry = _entry(data_dir, folder, name, models_dir)
+    version = entry.get("civitai_version") if entry else None
+    return version if isinstance(version, int) else None
+
+
+def identify(data_dir: Path, models_dir: Path, folder: str, name: str, *,
+             transport: httpx.BaseTransport | None = None) -> int | None:
+    """Ask Civitai which model version the file `folder/name` is, by its SHA-256.
+
+    Reads the whole file, so it takes a while for a large one: run it off the event
+    loop. Only the hash is sent. The answer is recorded, also when Civitai does not know
+    the file. When the file cannot be read or Civitai cannot be reached, nothing is
+    recorded and the next call tries again.
+    """
+    try:
+        root = (models_dir / folder).resolve()
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            return None
+        before = path.stat()
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            while block := handle.read(8 * 2**20):
+                digest.update(block)
+        sha = digest.hexdigest()
+        with httpx.Client(transport=transport, timeout=20.0, follow_redirects=True,
+                          headers={"user-agent": "easel"}) as client:
+            response = client.get(BY_HASH + sha)
+        if response.status_code == 404:
+            version = None
+        else:
+            response.raise_for_status()
+            version = response.json().get("id")
+            if not isinstance(version, int):
                 return None
-        except OSError:
-            pass
-    return entry["civitai_version"]
+    except (OSError, httpx.HTTPError, ValueError) as exc:
+        logger.warning("could not look up %s/%s on Civitai: %s", folder, name, exc)
+        return None
+    _write(data_dir, _key(folder, name), {"civitai_version": version, "size": before.st_size,
+                                         "mtime": before.st_mtime_ns, "sha256": sha})
+    return version

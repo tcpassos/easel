@@ -190,12 +190,16 @@ As imagens geradas pelo plugin instalado ficam em
     mesmas pastas do easel instalado em `EASEL_REF`. No plugin não há lista de
     ferramentas permitidas: os servidores expõem também as de escrita.
 
-21. **Recursos do Civitai na imagem** (sem commit ainda). O PNG ganha um bloco de texto
+21. **Recursos do Civitai na imagem.** O PNG ganha um bloco de texto
     `parameters` no formato do Automatic1111, terminado em `Civitai resources: [...]`,
     que é de onde o Civitai tira os recursos vinculados (o grafo do ComfyUI só tem nomes
     de arquivo). O id da versão vem de dois lugares: `sources.json` na pasta de dados,
     gravado pelo `install_file` quando o link é do Civitai, e `civitai_versions` no
-    `model.yaml`, para o modelo padrão do pacote. O bloco vai na cópia do easel e, com
+    `model.yaml`, para o modelo padrão do pacote. Um arquivo que já estava no disco é
+    reconhecido pelo SHA-256: o `sources.identify` lê o arquivo durante o render, consulta
+    `civitai.com/api/v1/model-versions/by-hash/` e grava a resposta (também o "não
+    encontrado") no mesmo `sources.json`; o render espera essa consulta por até 5
+    segundos depois de pronto. Só com `EASEL_COMFYUI_MODELS_DIR`. O bloco vai na cópia do easel e, com
     `EASEL_COMFYUI_OUTPUT_DIR`, também no arquivo que o ComfyUI salvou em `output`. Não
     se grava bloco `workflow`: com ele o ComfyUI deixaria de abrir a imagem pelo grafo.
     Código em `src/easel/render/pnginfo.py` e `src/easel/sources.py`. Falta conferir num

@@ -94,7 +94,7 @@ All through environment variables.
 | `EASEL_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
 | `EASEL_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
 | `EASEL_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
-| `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`; unset, it answers that it is not available |
+| `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets easel identify the files there on Civitai by their hash |
 | `EASEL_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when easel runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as easel's copy |
 | `EASEL_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and civitai.com (gated or login-only files), and the plugin sends to their MCP servers. Read from the environment only, never taken from chat |
@@ -170,9 +170,16 @@ hold each literal value, and run `check_environment`.
 
 ComfyUI writes the graph into every PNG, and Civitai reads the prompt and the settings
 from it. The graph only has file names, so easel adds a `parameters` text chunk that
-names the Civitai model version of each file it knows: a file `install_file` downloaded
-from Civitai (recorded in `sources.json` in the data directory), and a file the package
-declares:
+names the Civitai model version of each file it knows. It learns the version in three
+ways, and keeps the first two in `sources.json` in the data directory:
+
+- from the link, for a file `install_file` downloaded from Civitai;
+- from the file's SHA-256, for a file that was already on the disk. easel reads the file
+  while the render runs and asks Civitai which version has that hash. Only the hash is
+  sent, once per file, and only when easel shares ComfyUI's disk
+  (`EASEL_COMFYUI_MODELS_DIR`). The first image made with a large file may be saved
+  before the answer comes; the next ones have it;
+- from the package, which can name its own files:
 
 ```yaml
 library:

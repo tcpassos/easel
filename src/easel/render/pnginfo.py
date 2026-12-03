@@ -25,43 +25,54 @@ _PNG = b"\x89PNG\r\n\x1a\n"
 VersionLookup = Callable[[str, str], "int | None"]
 
 
-def _sampler(graph: dict) -> dict[str, Any]:
-    """Inputs of the node that samples: the one with steps, cfg and a sampler name."""
+_SAMPLER_INPUTS = ("steps", "cfg", "sampler_name", "scheduler")
+
+
+def sampler_of(graph: dict) -> dict[str, Any] | None:
+    """Settings of the node that samples: the one with steps, cfg and a sampler name."""
     for node in graph.values():
         inputs = node.get("inputs") if isinstance(node, dict) else None
         if isinstance(inputs, dict) and {"steps", "cfg", "sampler_name"} <= inputs.keys():
-            return inputs
-    return {}
+            return {key: inputs[key] for key in _SAMPLER_INPUTS
+                    if isinstance(inputs.get(key), (str, int, float))}
+    return None
+
+
+def files(pkg: ModelPackage, params: dict[str, Any]) -> list[tuple[str, dict[str, Any], bool]]:
+    """The library files a render used: (folder, {"name", "strength"?}, is a LoRA)."""
+    used: list[tuple[str, dict[str, Any], bool]] = []
+    for entry in pkg.library.values():
+        value = params.get(entry.param)
+        if entry.insert is None:
+            items = [{"name": value}] if isinstance(value, str) and value else []
+        else:
+            items = [item for item in value if isinstance(item, dict) and item.get("name")] \
+                if isinstance(value, list) else []
+        used += [(entry.folder, item, entry.insert is not None) for item in items]
+    return used
 
 
 def resources(pkg: ModelPackage, params: dict[str, Any], lookup: VersionLookup) -> list[dict]:
     """The files of this render that are a known Civitai model version."""
     found: list[dict] = []
-    for kind, entry in pkg.library.items():
-        value = params.get(entry.param)
-        if entry.insert is None:
-            items = [{"name": value}] if isinstance(value, str) and value else []
-        else:
-            items = value if isinstance(value, list) else []
-        for item in items:
-            version = lookup(entry.folder, item["name"])
-            if version is None:
-                continue
-            resource: dict[str, Any] = {"type": "lora" if entry.insert is not None else "checkpoint"}
-            if "strength" in item:
-                resource["weight"] = item["strength"]
-            resource["modelVersionId"] = version
-            found.append(resource)
+    for folder, item, is_lora in files(pkg, params):
+        version = lookup(folder, item["name"])
+        if version is None:
+            continue
+        resource: dict[str, Any] = {"type": "lora" if is_lora else "checkpoint"}
+        if "strength" in item:
+            resource["weight"] = item["strength"]
+        resource["modelVersionId"] = version
+        found.append(resource)
     return found
 
 
-def parameters_text(pkg: ModelPackage, graph: dict, *, prompt: str, negative_prompt: str | None,
-                    seed: int, width: int, height: int, params: dict[str, Any],
-                    lookup: VersionLookup) -> str | None:
+def parameters_text(pkg: ModelPackage, sampler: dict[str, Any] | None, *, prompt: str,
+                    negative_prompt: str | None, seed: int, width: int, height: int,
+                    params: dict[str, Any], lookup: VersionLookup) -> str | None:
     """The `parameters` text for one render, or None when there is nothing to link."""
     used = resources(pkg, params, lookup)
-    sampler = _sampler(graph)
-    if not used or not sampler:
+    if not used or not sampler or not {"steps", "cfg", "sampler_name"} <= sampler.keys():
         return None
     details = [f"Steps: {sampler['steps']}", f"Sampler: {sampler['sampler_name']}"]
     if sampler.get("scheduler"):

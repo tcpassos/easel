@@ -117,6 +117,85 @@ async def test_install_file_records_a_civitai_download(monkeypatch, tmp_path):
     assert lookup("loras", "other.safetensors") is None
 
 
+def _civitai(known: dict[str, int], seen: list[str]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "civitai.com" and "authorization" not in request.headers
+        sha = request.url.path.rsplit("/", 1)[1]
+        seen.append(sha)
+        if sha in known:
+            return httpx.Response(200, json={"id": known[sha], "modelId": 1})
+        return httpx.Response(404, json={"error": "Model not found"})
+    return httpx.MockTransport(handler)
+
+
+def test_a_file_already_on_the_disk_is_identified_by_its_hash(tmp_path):
+    import hashlib
+    data, models = tmp_path / "data", tmp_path / "models"
+    (models / "loras").mkdir(parents=True)
+    (models / "loras" / "old.safetensors").write_bytes(b"old lora")
+    (models / "loras" / "mine.safetensors").write_bytes(b"trained at home")
+    seen: list[str] = []
+    transport = _civitai({hashlib.sha256(b"old lora").hexdigest(): 77}, seen)
+
+    assert not sources.is_known(data, "loras", "old.safetensors", models_dir=models)
+    assert sources.identify(data, models, "loras", "old.safetensors", transport=transport) == 77
+    assert sources.civitai_version(data, "loras", "old.safetensors", models_dir=models) == 77
+    # A file Civitai does not know is an answer too: it is not asked about again.
+    assert sources.identify(data, models, "loras", "mine.safetensors", transport=transport) is None
+    assert sources.is_known(data, "loras", "mine.safetensors", models_dir=models)
+    assert sources.civitai_version(data, "loras", "mine.safetensors", models_dir=models) is None
+    assert len(seen) == 2
+    # Another file under the same name is not that file.
+    (models / "loras" / "old.safetensors").write_bytes(b"replaced")
+    assert not sources.is_known(data, "loras", "old.safetensors", models_dir=models)
+    # Nothing outside the folder is read.
+    (models / "secret.safetensors").write_bytes(b"x")
+    assert sources.identify(data, models, "loras", "../secret.safetensors",
+                            transport=transport) is None
+    assert len(seen) == 2
+
+
+def test_when_civitai_cannot_be_reached_nothing_is_recorded(tmp_path):
+    data, models = tmp_path / "data", tmp_path / "models"
+    (models / "loras").mkdir(parents=True)
+    (models / "loras" / "old.safetensors").write_bytes(b"old lora")
+    for answer in (httpx.Response(503), httpx.Response(200, text="<html>")):
+        transport = httpx.MockTransport(lambda request, answer=answer: answer)
+        assert sources.identify(data, models, "loras", "old.safetensors",
+                                transport=transport) is None
+    assert not sources.is_known(data, "loras", "old.safetensors", models_dir=models)
+
+
+@pytest.mark.asyncio
+async def test_a_render_looks_up_only_the_files_it_knows_nothing_of(monkeypatch, tmp_path):
+    models = tmp_path / "comfy-models"
+    for folder in ("loras", "diffusion_models"):
+        (models / folder).mkdir(parents=True)
+    (models / "loras" / "old.safetensors").write_bytes(b"old lora")
+    (models / "diffusion_models" / DEFAULT_MODEL).write_bytes(b"model")
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_package", None)
+    asked: list[tuple[str, str]] = []
+
+    def fake_identify(data_dir, models_dir, folder, name):
+        asked.append((folder, name))
+        sources.record(data_dir, folder, name, civitai_version=77, size=8)
+        return 77
+
+    monkeypatch.setattr(server.sources, "identify", fake_identify)
+    pkg = server.package()
+    params = {"model": DEFAULT_MODEL, "loras": [{"name": "old.safetensors", "strength": 0.5}]}
+    server._identify_files(pkg, params)
+    await server._settle()
+    assert asked == [("loras", "old.safetensors")]      # the package names its own model
+    assert server._civitai_lookup(pkg)("loras", "old.safetensors") == 77
+    server._identify_files(pkg, params)
+    await server._settle()
+    assert len(asked) == 1 and not server._identifying
+
+
 def test_the_anima_package_names_its_default_model_on_civitai():
     entry = load_package(ANIMA).library["model"]
     assert entry.civitai_versions == {DEFAULT_MODEL: DEFAULT_VERSION}
@@ -150,14 +229,15 @@ def _lookup(known: dict[tuple[str, str], int]):
 async def _render(tmp_path, known, **kwargs):
     client = ComfyClient("http://comfy.test", transport=httpx.MockTransport(FakeComfy()))
     gens, images = tmp_path / "generations", tmp_path / "images"
-    gen = await gen_mod.start(client, load_package(ANIMA), gens, prompt="1girl, solo",
-                              negative_prompt="blurry", seed=7,
-                              civitai_version=_lookup(known), **kwargs)
+    pkg = load_package(ANIMA)
+    gen = await gen_mod.start(client, pkg, gens, prompt="1girl, solo",
+                              negative_prompt="blurry", seed=7, **kwargs)
+    assert gen.parameters is None
     output = tmp_path / "output"
     output.mkdir()
     (output / "easel_00001_.png").write_bytes(_png({"prompt": "{}"}))
     gen = await gen_mod.finish(client, gen, gens, images, timeout=5.0, poll=0.0,
-                               output_dir=output)
+                               pkg=pkg, civitai_version=_lookup(known), output_dir=output)
     return gen, output / "easel_00001_.png"
 
 
