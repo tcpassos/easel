@@ -190,7 +190,7 @@ As imagens geradas pelo plugin instalado ficam em
     mesmas pastas do easel instalado em `EASEL_REF`. No plugin não há lista de
     ferramentas permitidas: os servidores expõem também as de escrita.
 
-21. **Recursos do Civitai na imagem.** O PNG ganha um bloco de texto
+21. **Recursos do Civitai na imagem** (easel 0.3.3). O PNG ganha um bloco de texto
     `parameters` no formato do Automatic1111, terminado em `Civitai resources: [...]`,
     que é de onde o Civitai tira os recursos vinculados (o grafo do ComfyUI só tem nomes
     de arquivo). O id da versão vem de dois lugares: `sources.json` na pasta de dados,
