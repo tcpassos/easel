@@ -17,6 +17,7 @@ skill has not yet been exercised end to end by an agent.
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
 | Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
+| Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
 | Server | `src/easel/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
 | Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to easel: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
@@ -65,6 +66,11 @@ Use it from Claude Code as a plugin, loading this folder:
 claude --plugin-dir .
 ```
 
+Grok Build loads the same plugin: its terminal reads the Claude Code files
+(`.claude-plugin/`, `.mcp.json`), and its editor reads `.cursor-plugin/` and `mcp.json`.
+In the editor, the two tokens are plugin variables (Plugins > Configure) instead of
+environment variables.
+
 Or register only the MCP server in any MCP client:
 
 ```json
@@ -90,7 +96,7 @@ All through environment variables.
 | `EASEL_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
 | `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`; unset, it answers that it is not available |
 | `EASEL_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
-| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and civitai.com (gated or login-only files). Read from the environment only, never taken from chat |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and civitai.com (gated or login-only files), and the plugin sends to their MCP servers. Read from the environment only, never taken from chat |
 
 ### Remote ComfyUI
 
@@ -168,6 +174,29 @@ plugin also registers [mcp-danbooru-characters](https://github.com/tcpassos/mcp-
 filtered to appearance and ordinary clothing. The model guide and the generate-image
 skill name those tools; without that server the agent writes the tags it is sure of
 and says the rest in plain language.
+
+## Searching: Civitai and Hugging Face
+
+easel installs a file from a link; it does not search. The plugin registers the two
+sites' own MCP servers for that (`.mcp.json`, servers `civitai` and `huggingface`), each
+with a skill that tells the agent how to find a file, show examples and hand the link
+to `install_file`.
+
+| Server | What the agent does with it | Token |
+|---|---|---|
+| `civitai` (`https://mcp.civitai.com/mcp`) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN` |
+| `huggingface` (`https://huggingface.co/mcp`) | Read a repository's card and list its files | `HF_TOKEN` |
+
+Both work without a token. With one, set in your environment, the server also acts as
+your account. The skills use these servers only to read, but the servers offer more:
+Civitai's can post, comment and send messages, Hugging Face's can create repositories
+and run jobs. Nothing in the plugin can switch those tools off, so leave your agent
+asking before it calls a tool it has not used, or leave the token unset.
+
+Each skill folder also has an `integration.json` (the tools the skill needs, the token
+variable, starter prompts). The chat image
+([comfyui-cloud-chat](https://github.com/tcpassos/comfyui-docker/tree/master/chat))
+reads it to register the same server limited to those tools.
 
 ## License
 

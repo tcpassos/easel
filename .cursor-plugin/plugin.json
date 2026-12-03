@@ -1,0 +1,26 @@
+{
+  "name": "easel",
+  "version": "0.3.1",
+  "description": "Generate illustrations from a chat idea through your own ComfyUI: scene ideation, model-specific prompting, rendering and iteration.",
+  "author": {
+    "name": "Tiago Passos"
+  },
+  "repository": "https://github.com/tcpassos/easel",
+  "license": "MIT",
+  "keywords": ["comfyui", "image-generation", "anima"],
+  "variables": {
+    "type": "object",
+    "properties": {
+      "CIVITAI_TOKEN": {
+        "type": "string",
+        "title": "Civitai token",
+        "description": "Optional. Civitai API key the civitai MCP server acts with. Prefer a read-only one."
+      },
+      "HF_TOKEN": {
+        "type": "string",
+        "title": "Hugging Face token",
+        "description": "Optional. Hugging Face token the huggingface MCP server acts with. Prefer a read-only one."
+      }
+    }
+  }
+}

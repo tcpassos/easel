@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "easel": {
+      "command": "uv",
+      "args": ["run", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "easel.server"]
+    },
+    "danbooru": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@master", "mcp-danbooru"]
+    },
+    "civitai": {
+      "url": "https://mcp.civitai.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CIVITAI_TOKEN}"
+      }
+    },
+    "huggingface": {
+      "url": "https://huggingface.co/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HF_TOKEN}"
+      }
+    }
+  }
+}

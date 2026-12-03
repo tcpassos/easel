@@ -10,6 +10,20 @@
     "danbooru": {
       "command": "uvx",
       "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@master", "mcp-danbooru"]
+    },
+    "civitai": {
+      "type": "http",
+      "url": "https://mcp.civitai.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CIVITAI_TOKEN:-}"
+      }
+    },
+    "huggingface": {
+      "type": "http",
+      "url": "https://huggingface.co/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HF_TOKEN:-}"
+      }
     }
   }
 }
