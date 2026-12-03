@@ -36,7 +36,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.1` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.2` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -181,7 +181,7 @@ As imagens geradas pelo plugin instalado ficam em
     gerava ruído; por isso o easel 0.3.1 deixou de recusar a "variante maior". Os
     tamanhos do Anima ganharam nomes em inglês (`portrait`, `landscape`, `square`,
     `tall`, `wide`).
-20. Em 3 de dezembro de 2026 (commit local, sem push e sem tag): as integrações do Civitai e do Hugging
+20. Em 3 de dezembro de 2026 (easel 0.3.2): as integrações do Civitai e do Hugging
     Face saíram de `chat/integrations/` e vieram para o easel, como `skills/civitai/` e
     `skills/huggingface/` mais os dois servidores no `.mcp.json`, com o token do
     ambiente no cabeçalho. O plugin passa a ter a busca, e a imagem do chat lê as
