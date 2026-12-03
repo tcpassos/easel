@@ -209,7 +209,8 @@ As imagens geradas pelo plugin instalado ficam em
     servidor hospedado (`mcp.civitai.com`) sempre responde com o nível público e, numa
     consulta por id, devolve a imagem sem o prompt. O plugin passa a iniciar com `node`
     o arquivo `vendor/civitai-mcp-server.mjs`, gerado do fork
-    `tcpassos/civitai-mcp-server` (tag `v0.2.0-easel.2`), que acrescenta quatro coisas:
+    `tcpassos/civitai-mcp-server` (tag `v0.2.0-easel.3`; a `.3` faz o `get_image` listar o checkpoint e os LoRAs
+    que a página da imagem mostra, com token), que acrescenta quatro coisas:
     `LOCAL_USER_BROWSING_LEVEL` (o nível de navegação da conta dona da chave, sem o
     cabeçalho `cf-ipcountry` que só o Cloudflare põe), `flatMeta` nas consultas de
     imagem, `CIVITAI_BROWSE_ONLY` (só as 7 ferramentas de leitura) e chave vazia

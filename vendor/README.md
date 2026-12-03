@@ -8,8 +8,8 @@ The Civitai MCP server, as one file that `node` runs (Node 20 or newer). The plu
 starts it for the `civitai` server in `.mcp.json` and `mcp.json`, and the chat image
 runs the same file.
 
-- Source: https://github.com/tcpassos/civitai-mcp-server, tag `v0.2.0-easel.2`
-  (commit `36e1e1f`). A fork of https://github.com/civitai/civitai-mcp-server at
+- Source: https://github.com/tcpassos/civitai-mcp-server, tag `v0.2.0-easel.3`
+  (commit `9615da1`). A fork of https://github.com/civitai/civitai-mcp-server at
   `2f2bd74`, Apache-2.0: see `civitai-mcp-server.LICENSE`.
 - What the fork changes:
   - `LOCAL_USER_BROWSING_LEVEL`: on the user's own machine, searches follow the
@@ -17,6 +17,9 @@ runs the same file.
     does that behind Cloudflare, so a local one always answered with the public level.
   - `search_images` and `get_image` ask for flat generation data. Without it, an image
     looked up by id came back without its prompt.
+  - `get_image` lists the checkpoint and LoRAs the image's page shows, by name and
+    version id. The official server often answered with the base model only. Needs a
+    token.
   - `CIVITAI_BROWSE_ONLY`: only the seven tools that search and read are offered.
   - An empty key, which is what a client passes when no token is set, is no key. The
     server used to stop at startup on it.

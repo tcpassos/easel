@@ -46046,7 +46046,21 @@ function formatVersionDetail(v, siteUrl) {
   }
   return lines.join("\n");
 }
-function formatImageDetail(img, siteUrl) {
+function formatImageResource(r) {
+  const version2 = r.modelVersionId ?? r.versionId;
+  const name = `${r.modelName ?? "Unnamed model"}${r.versionName ? ` (${r.versionName})` : ""}`;
+  const parts = [`${r.modelType ?? "Resource"}: ${name}`];
+  if (r.baseModel)
+    parts.push(`base ${r.baseModel}`);
+  if (r.modelId)
+    parts.push(`modelId=${r.modelId}`);
+  if (version2)
+    parts.push(`modelVersionId=${version2}`);
+  if (typeof r.strength === "number")
+    parts.push(`weight=${r.strength}`);
+  return `  - ${parts.join(", ")}`;
+}
+function formatImageDetail(img, siteUrl, linked = []) {
   const stats = img.stats ?? {};
   const lines = [
     `# Image ID: ${img.id}`,
@@ -46075,7 +46089,7 @@ function formatImageDetail(img, siteUrl) {
       params.push(`Model: ${img.meta.Model}`);
     if (params.length)
       lines.push(params.join("  |  "));
-    if (img.meta.civitaiResources?.length) {
+    if (!linked.length && img.meta.civitaiResources?.length) {
       lines.push("Resources:");
       for (const r of img.meta.civitaiResources) {
         const vid = r.modelVersionId ?? r.versionId;
@@ -46083,6 +46097,9 @@ function formatImageDetail(img, siteUrl) {
       }
     }
     lines.push("");
+  }
+  if (linked.length) {
+    lines.push("## Resources used", ...linked.map(formatImageResource), "");
   }
   if (img.postId)
     lines.push(`Post: ${siteUrl}/posts/${img.postId}`);
@@ -46171,6 +46188,16 @@ async function imageGetFallback(id, trpc, auth) {
     return { kind: "processing", image: { id, ingestion: image.ingestion, postId } };
   }
   return image.ingestion === "Scanned" ? { kind: "hidden" } : null;
+}
+async function linkedResources(id, trpc, auth) {
+  if (!auth.keyIsCaller)
+    return [];
+  try {
+    const data = await trpc.call("image.getGenerationData", { id }, "GET");
+    return Array.isArray(data?.resources) ? data.resources : [];
+  } catch {
+    return [];
+  }
 }
 var browseTools = (reg) => {
   reg("search_models", {
@@ -46334,7 +46361,7 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
       });
       const item = data.items?.[0];
       if (item)
-        return { image: item };
+        return { image: item, resources: await linkedResources(id, trpc, auth) };
       const fallback = await imageGetFallback(id, trpc, auth);
       if (fallback?.kind === "processing")
         return { processing: fallback.image };
@@ -46359,7 +46386,7 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
       if (!r.ok)
         errors.push({ id: r.item, error: r.error });
       else if ("image" in r.value)
-        blocks.push(formatImageDetail(r.value.image, config2.webUrl));
+        blocks.push(formatImageDetail(r.value.image, config2.webUrl, r.value.resources));
       else if ("processing" in r.value)
         processing.push(r.value.processing);
       else if ("blocked" in r.value)
