@@ -205,7 +205,7 @@ As imagens geradas pelo plugin instalado ficam em
     Código em `src/easel/render/pnginfo.py` e `src/easel/sources.py`. Falta conferir num
     pod que o download pelo chat mantém o bloco e que o Civitai mostra os recursos.
 
-22. **Busca no Civitai pelo servidor oficial rodando localmente.** O
+22. **Busca no Civitai pelo servidor oficial rodando localmente** (easel 0.3.4). O
     servidor hospedado (`mcp.civitai.com`) sempre responde com o nível público e, numa
     consulta por id, devolve a imagem sem o prompt. O plugin passa a iniciar com `node`
     o arquivo `vendor/civitai-mcp-server.mjs`, gerado do fork
