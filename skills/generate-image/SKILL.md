@@ -11,6 +11,11 @@ server gives you the model's prompt rules and does the rendering; the thinking i
 
 Work in this order. Do not skip step 3.
 
+One exception: when you take the prompt of an existing image that was made for the
+active image model (an integration's instructions say when), skip steps 3 and 4.
+Render that prompt and its negative prompt exactly as they are, with no scene sheet,
+no added tags and no rewriting.
+
 ## 1. Read the model guide
 
 Call `get_guide` once per conversation, before writing any prompt. It returns the

@@ -248,14 +248,15 @@ For an `explicit` rating, append `censored, mosaic censoring`. On Anima-Turbo at
 
 ## Model versions
 
-The `model`, `steps` and `cfg` params go together. Change them only when the user
-asks for a different version, and change all three:
+The `model`, `steps` and `cfg` params go together. Whenever a render uses another
+`model`, whether the user asked for it or you just installed it, change all three:
 
 | `model` | `steps` | `cfg` | Notes |
 |---|---|---|---|
 | `anima-turbo-v1.1.safetensors` (default) | 8-12 | 1 | Fast and stable. At cfg 1 the negative prompt has no effect |
 | `anima-aesthetic-v1.1.safetensors` | 30-50 | 4-5 | Higher default quality. Leave `score_*` tags out of both prompts |
 | `anima-base-v1.0.safetensors` | 30-50 | 4-5 | Plain default style, most flexible, follows style tags best |
+| any other file (a fine-tune) | 30-50 | 4-5 | Unless its name or page says turbo, distilled or few-step: then 8-12 and 1. Values its page gives win |
 
 Leave `sampler` and `scheduler` at their defaults unless the page of the model in
 use asks for others (a fine-tune may name them); pass only names ComfyUI lists.
