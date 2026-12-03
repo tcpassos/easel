@@ -181,7 +181,7 @@ As imagens geradas pelo plugin instalado ficam em
     gerava ruído; por isso o easel 0.3.1 deixou de recusar a "variante maior". Os
     tamanhos do Anima ganharam nomes em inglês (`portrait`, `landscape`, `square`,
     `tall`, `wide`).
-20. Em 3 de dezembro de 2026 (sem commit ainda): as integrações do Civitai e do Hugging
+20. Em 3 de dezembro de 2026 (commit local, sem push e sem tag): as integrações do Civitai e do Hugging
     Face saíram de `chat/integrations/` e vieram para o easel, como `skills/civitai/` e
     `skills/huggingface/` mais os dois servidores no `.mcp.json`, com o token do
     ambiente no cabeçalho. O plugin passa a ter a busca, e a imagem do chat lê as
