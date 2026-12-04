@@ -13,16 +13,20 @@ Every rule lives here, not in the skill: the chat model may ignore a skill.
 - tokens come from HF_TOKEN / CIVITAI_TOKEN in the environment, and are sent only to
   the host they belong to, never to the storage a link redirects to.
 
-The file is fetched in parallel HTTP ranges into a `.part` file next to the target,
-then linked into place, as easel-stack's fetch-model.py does.
+The file is fetched in small pieces over parallel connections into a `.part` file
+next to the target, then linked into place. A connection that breaks or turns slow is
+dropped and its piece goes on from where it stopped, so one bad connection cannot
+hold the download.
 """
 from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import struct
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,9 +46,15 @@ ALLOWED_HOSTS: dict[str, str] = {
 CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red"})
 EXTENSION = ".safetensors"
 THREADS = 8
-#: Smallest range worth its own connection.
-MIN_RANGE = 8 << 20
-CHUNK = 1 << 20
+#: Bytes asked for in one request. Small, so that no connection lives long: a host
+#: can slow an old connection to a trickle without closing it.
+PIECE = 32 << 20
+#: A connection that brought less than SLOW_RATE bytes a second over SLOW_WINDOW
+#: seconds is dropped; the piece goes on over a new one.
+SLOW_WINDOW = 15.0
+SLOW_RATE = 64 << 10
+#: Requests in a row that may bring nothing before the download fails.
+ATTEMPTS = 3
 #: A safetensors header larger than this is not a model file.
 MAX_HEADER = 100 << 20
 #: Largest header read ahead of the download. A larger one is checked afterwards.
@@ -191,23 +201,36 @@ def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
     with open(part, "wb") as f:
         f.truncate(size)
     if not probe.ranges:
-        _fetch_range(client, probe, part, None)
+        pos, why = _fetch_range(client, probe, part, None)
+        if pos != size:
+            raise InstallError(f"download failed: {why or f'{pos} of {size} bytes'}")
         return
-    count = max(1, min(THREADS, size // MIN_RANGE))
-    step = (size + count - 1) // count
-    spans = [(i * step, min(size, (i + 1) * step) - 1) for i in range(count)]
+    pieces: queue.SimpleQueue[tuple[int, int]] = queue.SimpleQueue()
+    for start in range(0, size, PIECE):
+        pieces.put((start, min(size, start + PIECE) - 1))
     errors: list[str] = []
+    failed = threading.Event()
 
-    def work(span: tuple[int, int]) -> None:
-        for attempt in range(3):
+    def work() -> None:
+        while not failed.is_set():
             try:
-                _fetch_range(client, probe, part, span)
+                start, end = pieces.get_nowait()
+            except queue.Empty:
                 return
-            except (httpx.HTTPError, OSError, InstallError) as exc:
-                if attempt == 2:
-                    errors.append(f"bytes {span[0]}-{span[1]}: {exc}")
+            empty = 0
+            while start <= end and not failed.is_set():
+                try:
+                    pos, why = _fetch_range(client, probe, part, (start, end))
+                except InstallError as exc:
+                    pos, why, empty = start, str(exc), ATTEMPTS
+                empty = 0 if pos > start else empty + 1
+                if empty >= ATTEMPTS:
+                    errors.append(f"bytes {start}-{end}: {why or 'no data'}")
+                    failed.set()
+                    return
+                start = pos
 
-    threads = [threading.Thread(target=work, args=(span,)) for span in spans]
+    threads = [threading.Thread(target=work) for _ in range(min(THREADS, pieces.qsize()))]
     for t in threads:
         t.start()
     for t in threads:
@@ -217,23 +240,37 @@ def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
 
 
 def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
-                 span: tuple[int, int] | None) -> None:
+                 span: tuple[int, int] | None) -> tuple[int, str]:
+    """Write the host's bytes for `span` (the whole file when None) into `part`.
+
+    Returns the position reached and, when that is short of the end, why: the
+    connection broke, or it turned slow and was dropped. The caller asks again from
+    that position. Raises InstallError for an answer that asking again cannot fix.
+    """
     start, end = span if span else (0, probe.size - 1)
     headers = dict(probe.headers)
     if span:
         headers["Range"] = f"bytes={start}-{end}"
     pos = start
-    with client.stream("GET", probe.url, headers=headers) as r, open(part, "r+b") as f:
-        if r.status_code != (206 if span else 200):
-            raise InstallError(f"HTTP {r.status_code}")
-        f.seek(start)
-        for chunk in r.iter_bytes(CHUNK):
-            if pos + len(chunk) > end + 1:
-                raise InstallError("the host sent more bytes than it announced")
-            f.write(chunk)
-            pos += len(chunk)
-    if pos != end + 1:
-        raise InstallError(f"incomplete: {pos - start} of {end - start + 1} bytes")
+    try:
+        with client.stream("GET", probe.url, headers=headers) as r, open(part, "r+b") as f:
+            if r.status_code != (206 if span else 200):
+                raise InstallError(f"HTTP {r.status_code}")
+            f.seek(start)
+            mark, mark_pos = time.monotonic(), pos
+            for chunk in r.iter_bytes():
+                if pos + len(chunk) > end + 1:
+                    raise InstallError("the host sent more bytes than it announced")
+                f.write(chunk)
+                pos += len(chunk)
+                now = time.monotonic()
+                if span and now - mark >= SLOW_WINDOW:
+                    if pos - mark_pos < SLOW_RATE * (now - mark):
+                        return pos, "the connection was too slow"
+                    mark, mark_pos = now, pos
+    except (httpx.HTTPError, OSError) as exc:
+        return pos, str(exc) or type(exc).__name__
+    return pos, "" if pos == end + 1 else "the connection closed early"
 
 
 def _peek_header(client: httpx.Client, probe: _Probe) -> dict | None:
@@ -365,7 +402,7 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
 
     with httpx.Client(transport=transport, follow_redirects=False,
-                      timeout=httpx.Timeout(60.0, connect=20.0)) as client:
+                      timeout=httpx.Timeout(30.0, connect=20.0)) as client:
         probe = _probe(client, url, host)
         if name is None:
             if not probe.filename:

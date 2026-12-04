@@ -66,7 +66,7 @@ def _use(monkeypatch, host: FakeHost):
 
 @pytest.mark.asyncio
 async def test_a_download_lands_in_the_kind_folder_and_is_listed(shared, monkeypatch):
-    monkeypatch.setattr(install, "MIN_RANGE", 1024)   # force several parallel ranges
+    monkeypatch.setattr(install, "PIECE", 1024)   # force several parallel ranges
     monkeypatch.setenv("HF_TOKEN", "hf_secret")
     body = _safetensors(64 * 1024)
     host = FakeHost(body)
@@ -306,7 +306,7 @@ def test_a_larger_variant_of_the_model_is_accepted():
 @pytest.mark.asyncio
 async def test_a_model_of_another_family_is_refused_before_it_is_downloaded(
         with_default_model, monkeypatch):
-    monkeypatch.setattr(install, "MIN_RANGE", 1024)
+    monkeypatch.setattr(install, "PIECE", 1024)
     body = _model(OTHER, payload=64 * 1024)
     host = FakeHost(body, name="sdxl.safetensors")
     _use(monkeypatch, host)
@@ -335,3 +335,83 @@ def test_a_civitai_page_link_with_a_version_becomes_its_download_link():
         install.resolve_page_link("https://civitai.com/models/2026594/miaomiao-realskin", "civitai.com")
     with pytest.raises(install.InstallError, match="several versions"):
         install.resolve_page_link("https://civitai.com/models/2026594", "civitai.com")
+
+
+# ----- connections that break or turn slow -----
+
+class _Dripping(httpx.SyncByteStream):
+    """A body that arrives in small chunks with a pause between them."""
+
+    def __init__(self, data: bytes, pause: float):
+        self.data, self.pause = data, pause
+
+    def __iter__(self):
+        import time
+        for i in range(0, len(self.data), 64):
+            yield self.data[i:i + 64]
+            time.sleep(self.pause)
+
+
+def _ranged(body: bytes, answer):
+    """A host that answers the probe itself and hands every other range to `answer`."""
+    def handler(request):
+        start, end = (int(x) for x in request.headers["range"][6:].split("-"))
+        headers = {"content-range": f"bytes {start}-{end}/{len(body)}"}
+        if (start, end) == (0, 0):
+            return httpx.Response(206, content=body[:1], headers=headers)
+        return answer(start, end, headers)
+    return handler
+
+
+def test_a_connection_that_closes_early_goes_on_from_where_it_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "PIECE", 1024)
+    body = _safetensors(16 * 1024)
+
+    def half(start, end, headers):          # every answer stops halfway
+        stop = start + max(1, (end - start + 1) // 2)
+        return httpx.Response(206, content=body[start:stop], headers=headers)
+
+    done = install.install("https://huggingface.co/u/r/resolve/main/a.safetensors", tmp_path,
+                           name=None, max_bytes=2**30,
+                           transport=httpx.MockTransport(_ranged(body, half)))
+    assert (tmp_path / done.name).read_bytes() == body
+
+
+def test_a_slow_connection_is_dropped_and_the_piece_finishes_on_another(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "PIECE", 4096)
+    monkeypatch.setattr(install, "SLOW_WINDOW", 0.05)
+    monkeypatch.setattr(install, "SLOW_RATE", 10**9)
+    body = _safetensors(16 * 1024)
+    seen: set[int] = set()
+    slow = []
+
+    def answer(start, end, headers):
+        piece = start // 4096
+        if piece >= 1 and piece not in seen:           # first try at a piece: a trickle
+            seen.add(piece)
+            slow.append(piece)
+            return httpx.Response(206, stream=_Dripping(body[start:end + 1], 0.03),
+                                  headers=headers)
+        return httpx.Response(206, content=body[start:end + 1], headers=headers)
+
+    done = install.install("https://huggingface.co/u/r/resolve/main/a.safetensors", tmp_path,
+                           name=None, max_bytes=2**30,
+                           transport=httpx.MockTransport(_ranged(body, answer)))
+    assert slow and (tmp_path / done.name).read_bytes() == body
+
+
+def test_a_host_that_sends_nothing_fails_instead_of_waiting_forever(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "PIECE", 1024)
+    body = _safetensors(16 * 1024)
+    (header_len,) = struct.unpack("<Q", body[:8])
+
+    def answer(start, end, headers):
+        if end < 8 + header_len:                        # the header can be read
+            return httpx.Response(206, content=body[start:end + 1], headers=headers)
+        return httpx.Response(206, content=b"", headers=headers)
+
+    with pytest.raises(install.InstallError, match="download failed"):
+        install.install("https://huggingface.co/u/r/resolve/main/a.safetensors", tmp_path,
+                        name=None, max_bytes=2**30,
+                        transport=httpx.MockTransport(_ranged(body, answer)))
+    assert not list(tmp_path.glob("*.safetensors")) and not list(tmp_path.glob(".*.part"))
