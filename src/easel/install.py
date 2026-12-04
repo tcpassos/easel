@@ -50,9 +50,13 @@ THREADS = 8
 #: can slow an old connection to a trickle without closing it.
 PIECE = 32 << 20
 #: A connection that brought less than SLOW_RATE bytes a second over SLOW_WINDOW
-#: seconds is dropped; the piece goes on over a new one.
+#: seconds is dropped; the piece goes on over a new one. Each time that happens the
+#: window doubles for that piece, up to SLOW_WINDOW_MAX, so a link that is slow as a
+#: whole is not reconnected over and over.
 SLOW_WINDOW = 15.0
-SLOW_RATE = 64 << 10
+SLOW_WINDOW_MAX = 120.0
+SLOW_RATE = 256 << 10
+_SLOW = "the connection was too slow"
 #: Requests in a row that may bring nothing before the download fails.
 ATTEMPTS = 3
 #: A safetensors header larger than this is not a model file.
@@ -217,12 +221,14 @@ def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
                 start, end = pieces.get_nowait()
             except queue.Empty:
                 return
-            empty = 0
+            empty, window = 0, SLOW_WINDOW
             while start <= end and not failed.is_set():
                 try:
-                    pos, why = _fetch_range(client, probe, part, (start, end))
+                    pos, why = _fetch_range(client, probe, part, (start, end), window)
                 except InstallError as exc:
                     pos, why, empty = start, str(exc), ATTEMPTS
+                if why == _SLOW:
+                    window = min(window * 2, SLOW_WINDOW_MAX)
                 empty = 0 if pos > start else empty + 1
                 if empty >= ATTEMPTS:
                     errors.append(f"bytes {start}-{end}: {why or 'no data'}")
@@ -240,7 +246,7 @@ def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
 
 
 def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
-                 span: tuple[int, int] | None) -> tuple[int, str]:
+                 span: tuple[int, int] | None, window: float = SLOW_WINDOW) -> tuple[int, str]:
     """Write the host's bytes for `span` (the whole file when None) into `part`.
 
     Returns the position reached and, when that is short of the end, why: the
@@ -264,9 +270,9 @@ def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
                 f.write(chunk)
                 pos += len(chunk)
                 now = time.monotonic()
-                if span and now - mark >= SLOW_WINDOW:
+                if span and now - mark >= window:
                     if pos - mark_pos < SLOW_RATE * (now - mark):
-                        return pos, "the connection was too slow"
+                        return pos, _SLOW
                     mark, mark_pos = now, pos
     except (httpx.HTTPError, OSError) as exc:
         return pos, str(exc) or type(exc).__name__
