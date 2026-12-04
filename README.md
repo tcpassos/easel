@@ -30,6 +30,11 @@ changes.
 | Package | Model | What the chat can do | Status | Min. VRAM |
 |---|---|---|---|---|
 | `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
+| `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | experimental | 16 GB (not measured) |
+
+Krea 2's files are under the [Krea 2 Community License](https://krea.ai/krea-2-licensing), not an
+open-source licence: whoever runs the model accepts it, and it requires them to put
+content filtering in place. easel does not ship the files and has no filter of its own.
 
 One package is active at a time (`EASEL_MODEL`). The table mirrors each package's
 `model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test

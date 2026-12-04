@@ -1,0 +1,91 @@
+# Krea 2 model package.
+#
+# generate.json is Comfy's own Krea 2 Turbo text-to-image workflow reduced to its
+# core nodes (no prompt expansion, no LoRA switch), so it runs on ComfyUI v0.47 or
+# newer with the three model files in place (see comfyforge.json).
+#
+# Licence: the model files are under the Krea 2 Community License
+# (https://krea.ai/krea-2-licensing), not an open-source licence. Whoever runs the
+# model accepts it, and it requires them to put content filtering in place. easel
+# does not ship the files and has no filter of its own.
+name: krea2
+title: Krea 2
+description: Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.
+status: experimental    # tested | experimental
+negative: false         # the workflow zeroes the negative conditioning
+
+# What a machine needs to run this package. The disk sizes cover the default
+# comfyforge.json (18.6 GB of models) with room for a few more files.
+requirements:
+  min_vram_gb: 16         # not measured yet: 13.1 GB model plus a 5.2 GB text encoder
+  container_disk_gb: 20
+  volume_gb: 40
+  comfyforge_config: comfyforge.json
+
+operations:
+  generate:
+    workflow: generate.json
+    slots:
+      positive: "4.text"
+      seed: "7.seed"
+      width: "6.width"
+      height: "6.height"
+    params:
+      # Defaults are for Krea 2 Turbo. For Krea 2 Raw see guide.md, "Model versions".
+      model:
+        slot: "1.unet_name"
+        default: krea2_turbo_fp8_scaled.safetensors
+      steps:
+        slot: "7.steps"
+        default: 8
+      cfg:
+        slot: "7.cfg"
+        default: 1.0
+      sampler:
+        slot: "7.sampler_name"
+        default: euler
+      scheduler:
+        slot: "7.scheduler"
+        default: simple
+    # Turbo is made for 1024 to 2048 pixels a side: smaller comes out soft. First
+    # entry is the default.
+    sizes:
+      square: [1024, 1024]
+      portrait: [1024, 1280]
+      landscape: [1280, 1024]
+      tall: [1024, 1792]
+      wide: [1792, 1024]
+
+# Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
+# {name, strength} spliced onto the sampler only when a render passes one. The
+# whole folder is listed; nothing here names a file.
+library:
+  model:
+    folder: diffusion_models
+    param: model
+  lora:
+    folder: loras
+    param: loras
+    insert:
+      class_type: LoraLoaderModelOnly
+      name_input: lora_name
+      strength_input: strength_model
+      model_input: model
+      into:
+        class_type: KSampler
+        input: model
+
+# Starter prompts for a chat's empty screen.
+suggestions:
+  - title: Make a photo
+    detail: of a place, a person or an object
+    prompt: A photo of a small bakery on a rainy street at dusk, warm light in the window, seen from across the road.
+  - title: Design a poster
+    detail: with the words you want on it
+    prompt: Design a poster for a jazz night called "Blue Hour", with a saxophone and a city skyline.
+  - title: Try three styles
+    detail: of the same idea
+    prompt: "Make three versions of a lighthouse on a cliff: a film photograph, a flat-color illustration and an oil painting."
+  - title: See what is installed
+    detail: image models and LoRAs on this machine
+    prompt: Which image models and LoRAs are installed here?
