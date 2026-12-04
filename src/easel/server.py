@@ -68,8 +68,65 @@ def package() -> ModelPackage:
             available = ", ".join(list_packages(cfg.models_dir)) or "none"
             raise PackageError(f"model package '{cfg.model}' not found in {cfg.models_dir} "
                                f"(available: {available})")
-        _package = load_package(root)
+        loaded = load_package(root)
+        if cfg.variant:
+            loaded.with_variant(cfg.variant)  # an unknown name fails here, with the list
+        _package = loaded
     return _package
+
+
+#: Variant copies of the loaded package, kept with the package they were made from.
+_variant_copies: dict[str, tuple[ModelPackage, ModelPackage]] = {}
+
+
+def _with_variant(pkg: ModelPackage, name: str) -> ModelPackage:
+    cached = _variant_copies.get(name)
+    if cached is None or cached[0] is not pkg:
+        cached = (pkg, pkg.with_variant(name))
+        _variant_copies[name] = cached
+    return cached[1]
+
+
+async def _installed_variant(pkg: ModelPackage) -> str | None:
+    """The first variant whose files ComfyUI lists. None when there is none, or when
+    ComfyUI cannot be asked."""
+    client = _client()
+    if not hasattr(client, "model_files"):
+        return None
+    folders = pkg.file_folders()
+    listed: dict[str, list[str]] = {}
+    try:
+        for folder in sorted(set(folders.values())):
+            listed[folder] = await client.model_files(folder)
+    except ComfyError:
+        return None
+    for name, files in pkg.variant_files.items():
+        if all(library.file_installed(listed[folders[param]], file)
+               for param, file in files.items()):
+            return name
+    return None
+
+
+async def active_package(params: dict[str, Any] | None = None, *,
+                         detect: bool = True) -> tuple[ModelPackage, str | None]:
+    """The package with the variant in effect applied, and what decided it.
+
+    In order: the variant whose file the render names or `use_file` chose ("file"),
+    the one in `EASEL_MODEL` ("EASEL_MODEL"), the first whose files ComfyUI has
+    ("installed"), the first declared ("default"). A package without variants is
+    returned as loaded, with None."""
+    pkg = package()
+    if not pkg.variants:
+        return pkg, None
+    name = pkg.variant_for({**_chosen(pkg), **(params or {})})
+    source = "file"
+    if name is None and settings().variant:
+        name, source = settings().variant, "EASEL_MODEL"
+    if name is None and detect:
+        name, source = await _installed_variant(pkg), "installed"
+    if name is None:
+        name, source = next(iter(pkg.variants)), "default"
+    return _with_variant(pkg, name), source
 
 
 def comfyui_url() -> tuple[str, str]:
@@ -152,12 +209,12 @@ def _fail(exc: Exception) -> list[Any]:
 
 
 @mcp.tool()
-def get_guide() -> str:
+async def get_guide() -> str:
     """Start here. Returns how to write a prompt for the active image model, plus the
     sizes and params `render` accepts. Read it before writing any prompt; one call per
     conversation is enough."""
     try:
-        pkg = package()
+        pkg, _ = await active_package()
     except PackageError as exc:
         return _fail(exc)[0]
     op = pkg.operation(gen_mod.OPERATION)
@@ -173,6 +230,7 @@ def get_guide() -> str:
               + (f"; in use: `{chosen[name]}` (chosen with `use_file`, applied to every "
                  "render)" if name in chosen else "")
               for name, spec in op.params.items()] or ["- none"]
+    lines += _variant_lines(pkg)
     lines += _library_lines(pkg)
     if pkg.vocabulary:
         lines += ["", f"## Tags (`{pkg.vocabulary}`)",
@@ -209,8 +267,8 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     """
     cfg = settings()
     try:
-        pkg = package()
-        merged = {**_chosen(pkg), **(params or {})}
+        merged = {**_chosen(package()), **(params or {})}
+        pkg, _ = await active_package(params)
         client = _client()
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
@@ -266,17 +324,14 @@ async def check_environment(wait_seconds: int = 0) -> str:
                               "model": cfg.model,
                               "data_dir": str(cfg.data_dir)}
     try:
-        pkg = package()
+        # Before ComfyUI answers nothing can be detected: report the variant that
+        # holds without it, so a machine can still be sized from `requirements`.
+        pkg, source = await active_package(detect=False)
         report["package"] = "ok"
     except PackageError as exc:
         report["package"] = f"error: {exc}"
         return json.dumps(report, ensure_ascii=False, indent=2)
-    if pkg.requirements is not None:
-        # What a machine needs to run this model, for whoever provisions one.
-        needs = pkg.requirements.model_dump(exclude={"comfyforge_config"})
-        if pkg.requirements.comfyforge_config:
-            needs["comfyforge_config"] = str(pkg.root / pkg.requirements.comfyforge_config)
-        report["requirements"] = needs
+    _describe_variant(report, pkg, source)
     if pkg.vocabulary:
         report["vocabulary"] = f"{pkg.vocabulary} (tag tools served by mcp-danbooru)"
     deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
@@ -304,6 +359,8 @@ async def check_environment(wait_seconds: int = 0) -> str:
             missing[op_name] = absent
     report["missing_node_types"] = missing or "none"
     report["ready"] = not missing
+    pkg, source = await active_package()
+    _describe_variant(report, pkg, source)
     weights, weights_error = await _weight_report(pkg)
     if weights:
         report["weights"] = weights
@@ -312,12 +369,40 @@ async def check_environment(wait_seconds: int = 0) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
+def _describe_variant(report: dict[str, Any], pkg: ModelPackage, source: str | None) -> None:
+    """The variant in effect, what decided it, and what a machine needs to run it."""
+    if pkg.variant is not None:
+        report["variant"] = pkg.variant
+        report["variant_source"] = source
+        report["variants"] = list(pkg.variants)
+    if pkg.requirements is not None:
+        # What a machine needs to run this model, for whoever provisions one.
+        needs = pkg.requirements.model_dump(exclude={"comfyforge_config"})
+        if pkg.requirements.comfyforge_config:
+            needs["comfyforge_config"] = str(pkg.root / pkg.requirements.comfyforge_config)
+        report["requirements"] = needs
+
+
+def _download_urls(pkg: ModelPackage) -> dict[str, str]:
+    """{file name: link} from the comfyforge config of the package (or its variant)."""
+    req = pkg.requirements
+    if req is None or not req.comfyforge_config:
+        return {}
+    try:
+        config = json.loads((pkg.root / req.comfyforge_config).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    urls = [m.get("url") for m in config.get("models", []) if isinstance(m, dict)]
+    return {url.rsplit("/", 1)[-1]: url for url in urls if isinstance(url, str)}
+
+
 async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str | None]:
     """Whether each catalogued default file is installed. Never decides `ready`."""
     client = _client()
     if not hasattr(client, "model_files"):
         return [], None
     op = pkg.operation(gen_mod.OPERATION)
+    urls = _download_urls(pkg)
     found: list[dict[str, Any]] = []
     for kind, entry in pkg.library.items():
         if entry.insert is not None:
@@ -329,9 +414,27 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
             files = await client.model_files(entry.folder)
         except ComfyError as exc:
             return found, str(exc)
-        found.append({"kind": kind, "param": entry.param, "file": spec.default,
-                      "installed": library.file_installed(files, spec.default)})
+        weight = {"kind": kind, "param": entry.param, "file": spec.default,
+                  "installed": library.file_installed(files, spec.default)}
+        if not weight["installed"] and spec.default in urls:
+            weight["url"] = urls[spec.default]
+        found.append(weight)
     return found, None
+
+
+def _variant_lines(pkg: ModelPackage) -> list[str]:
+    """The files the package knows and the values that go with each."""
+    if not pkg.variants:
+        return []
+    lines = ["", "## Model files this package knows",
+             "The defaults above are those of the file in use. Passing another of these",
+             "files in `params`, or choosing it with `use_file`, applies its other values",
+             "too; values you pass yourself still win."]
+    for name, variant in pkg.variants.items():
+        values = {**pkg.variant_files[name], **variant.params}
+        shown = ", ".join(f"`{param}` `{value}`" for param, value in values.items())
+        lines.append(f"- {shown}" + (" (in use)" if name == pkg.variant else ""))
+    return lines
 
 
 def _library_lines(pkg: ModelPackage) -> list[str]:
@@ -514,7 +617,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
     if reason:
         return _not_applicable(reason)
     try:
-        pkg = package()
+        pkg, _ = await active_package()
     except PackageError as exc:
         return _fail(exc)[0]
     entry = pkg.library.get(kind)
@@ -594,7 +697,9 @@ async def use_file(kind: str, name: str | None = None) -> str:
     data_dir = settings().data_dir
     if name is None:
         choices.write(data_dir, pkg.name, entry.param, None)
-        return json.dumps({"status": "ok", "param": entry.param, "in_use": spec.default,
+        active, _ = await active_package()
+        return json.dumps({"status": "ok", "param": entry.param,
+                           "in_use": active.operation(gen_mod.OPERATION).params[entry.param].default,
                            "note": "back to the package default"}, ensure_ascii=False, indent=2)
     try:
         files = await _client().model_files(entry.folder)
@@ -604,10 +709,14 @@ async def use_file(kind: str, name: str | None = None) -> str:
         return _fail(ValueError(f"'{name}' is not in ComfyUI's {entry.folder} folder; call "
                                 f"list_library('{kind}') for the installed names"))[0]
     choices.write(data_dir, pkg.name, entry.param, name)
-    return json.dumps({"status": "ok", "param": entry.param, "in_use": name,
-                       "default": spec.default,
-                       "note": "every render now uses this file unless params say otherwise"},
-                      ensure_ascii=False, indent=2)
+    report = {"status": "ok", "param": entry.param, "in_use": name, "default": spec.default,
+              "note": "every render now uses this file unless params say otherwise"}
+    active, source = await active_package()
+    also = {k: v for k, v in pkg.variants[active.variant].params.items()
+            if k != entry.param} if source == "file" else {}
+    if also:
+        report["also_applied"] = also
+    return json.dumps(report, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()

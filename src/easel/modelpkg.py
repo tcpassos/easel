@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,6 +31,9 @@ GUIDE_FILE = "guide.md"
 
 #: Slots every `generate` operation must declare.
 REQUIRED_SLOTS = ("positive", "seed", "width", "height")
+
+#: A variant is named after its file, so the name allows what a file name stem does.
+VARIANT_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 
 class PackageError(ValueError):
@@ -126,6 +130,25 @@ class Requirements(BaseModel):
     comfyforge_config: str | None = None
 
 
+class RequirementsOverride(BaseModel):
+    """The requirements a variant changes. What it leaves out is the package's."""
+    model_config = ConfigDict(extra="forbid")
+    min_vram_gb: int | None = Field(gt=0, default=None)
+    container_disk_gb: int | None = Field(gt=0, default=None)
+    volume_gb: int | None = Field(gt=0, default=None)
+    comfyforge_config: str | None = None
+
+
+class Variant(BaseModel):
+    """Another file of the same model the package knows: the param defaults that go
+    with it (the file name itself, and whatever else must change with it, such as
+    steps) and what a machine needs to run it. The workflow, the guide and the sizes
+    stay the package's. Name a variant after its file, not with a label of its own."""
+    model_config = ConfigDict(extra="forbid")
+    params: dict[str, int | float | str] = Field(default_factory=dict)
+    requirements: RequirementsOverride | None = None
+
+
 class Suggestion(BaseModel):
     """One starter prompt a chat can offer on an empty conversation."""
     model_config = ConfigDict(extra="forbid")
@@ -158,9 +181,18 @@ class ModelPackage(BaseModel):
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; easel itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
+    #: Other files of this model the package knows, by name. The first is the one
+    #: used when nothing else decides (see `with_variant`). Absent means the params'
+    #: own defaults are the only set.
+    variants: dict[str, Variant] = Field(default_factory=dict)
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
+    #: variant name -> {param: file} for the params a single-file library kind fills.
+    #: This is what identifies a variant: a render using those files is that variant.
+    variant_files: dict[str, dict[str, str]] = Field(default_factory=dict, exclude=True)
+    #: The variant this copy was made for (`with_variant`). None on the loaded package.
+    variant: str | None = Field(default=None, exclude=True)
     guide: str = Field(default="", exclude=True)
     graphs: dict[str, dict] = Field(default_factory=dict, exclude=True)
     ui_workflows: dict[str, dict] = Field(default_factory=dict, exclude=True)
@@ -171,6 +203,42 @@ class ModelPackage(BaseModel):
             raise PackageError(f"model '{self.name}' does not support operation '{name}' "
                                f"(it declares: {', '.join(sorted(self.operations))})")
         return op
+
+    def file_folders(self) -> dict[str, str]:
+        """{param: ComfyUI folder} for the library kinds that fill one generate param."""
+        op = self.operations.get("generate")
+        if op is None:
+            return {}
+        return {entry.param: entry.folder for entry in self.library.values()
+                if entry.insert is None and entry.param in op.params}
+
+    def variant_for(self, selection: dict[str, Any]) -> str | None:
+        """The variant whose files are exactly the ones `selection` ({param: value})
+        names, or None. A file no variant declares (a fine-tune) matches none."""
+        for name, files in self.variant_files.items():
+            if all(selection.get(param) == file for param, file in files.items()):
+                return name
+        return None
+
+    def with_variant(self, name: str) -> ModelPackage:
+        """A copy of the loaded package whose param defaults and requirements are the
+        variant's, so everything that reads a default reads the variant's."""
+        if self.variant is not None:
+            raise PackageError(f"{self.name}: with_variant needs the package as loaded")
+        variant = self.variants.get(name)
+        if variant is None:
+            raise PackageError(f"model '{self.name}' has no variant '{name}' "
+                               f"(it declares: {', '.join(self.variants) or 'none'})")
+        pkg = self.model_copy(deep=True)
+        op = pkg.operations["generate"]
+        for param, value in variant.params.items():
+            op.params[param].default = value
+        if variant.requirements is not None:
+            base = pkg.requirements.model_dump() if pkg.requirements else {}
+            pkg.requirements = Requirements.model_validate(
+                {**base, **variant.requirements.model_dump(exclude_none=True)})
+        pkg.variant = name
+        return pkg
 
     def graph(self, operation: str) -> dict:
         """A fresh, mutable copy of an operation's workflow graph."""
@@ -233,6 +301,45 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
             raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
 
 
+def _validate_variants(pkg: ModelPackage) -> None:
+    """Each variant overrides real generate params, names a file of its own, and has
+    complete requirements once merged with the package's."""
+    if not pkg.variants:
+        return
+    op = pkg.operations.get("generate")
+    if op is None:
+        raise PackageError(f"{pkg.name}: variants need a 'generate' operation")
+    folders = pkg.file_folders()
+    if not folders:
+        raise PackageError(f"{pkg.name}: variants need a library kind that fills one "
+                           "param (the model file), to tell them apart")
+    for name, variant in pkg.variants.items():
+        where = f"{pkg.name} variant '{name}'"
+        if not VARIANT_NAME.fullmatch(name):
+            raise PackageError(f"{where}: the name may hold a-z, 0-9, '_', '.' and '-'")
+        for param, value in variant.params.items():
+            spec = op.params.get(param)
+            if spec is None:
+                raise PackageError(f"{where}: '{param}' is not a generate param")
+            try:
+                variant.params[param] = spec.coerce(value)
+            except ValueError as exc:
+                raise PackageError(f"{where}: param '{param}': {exc}") from None
+        files = {param: str(variant.params.get(param, op.params[param].default))
+                 for param in folders}
+        same = next((other for other, theirs in pkg.variant_files.items() if theirs == files),
+                    None)
+        if same is not None:
+            raise PackageError(f"{where}: names the same file(s) as variant '{same}'")
+        pkg.variant_files[name] = files
+        try:
+            req = pkg.with_variant(name).requirements
+        except ValueError as exc:
+            raise PackageError(f"{where}: requirements: {exc}") from None
+        if req and req.comfyforge_config:
+            _read_json(pkg.root / req.comfyforge_config, f"comfyforge config for {where}")
+
+
 def load_package(root: Path) -> ModelPackage:
     """Load and validate the model package in `root` (a folder holding `model.yaml`)."""
     manifest = root / "model.yaml"
@@ -265,6 +372,7 @@ def load_package(root: Path) -> ModelPackage:
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
     if pkg.library and "generate" not in pkg.graphs:
         raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
+    _validate_variants(pkg)
     return pkg
 
 

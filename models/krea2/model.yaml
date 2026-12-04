@@ -14,13 +14,31 @@ description: Photos, illustrations and designs from a plain description, with te
 status: experimental    # tested | experimental
 negative: false         # the workflow zeroes the negative conditioning
 
-# What a machine needs to run this package. The disk sizes cover the default
-# comfyforge.json (18.6 GB of models) with room for a few more files.
+# What a machine needs to run this package, with its default model file. The disk
+# sizes cover the default comfyforge.json (18.6 GB of models) with room for a few
+# more files. Measured on an RTX A6000: a render peaks at 13.9 to 15.3 GB of VRAM.
 requirements:
-  min_vram_gb: 16         # not measured yet: 13.1 GB model plus a 5.2 GB text encoder
+  min_vram_gb: 16
   container_disk_gb: 20
   volume_gb: 40
   comfyforge_config: comfyforge.json
+
+# The files of the model this package knows. Each is named after its file and holds
+# what differs from the defaults in this file: the params and the requirements. The
+# first is used when nothing else decides. Which one a render uses, in order: the
+# file the render or `use_file` names, the one in EASEL_MODEL (`krea2:turbo_nvfp4`),
+# the first one ComfyUI has installed, the first one here.
+variants:
+  turbo_fp8_scaled: {}    # the defaults in this file
+  # 7.7 GB instead of 13.1 GB. Measured on an RTX A6000: a render peaks at 8.4 to
+  # 10.1 GB of VRAM, at the same speed there; four side-by-side renders looked alike.
+  turbo_nvfp4:
+    params:
+      model: krea2_turbo_nvfp4.safetensors
+    requirements:
+      min_vram_gb: 12
+      volume_gb: 30
+      comfyforge_config: comfyforge.turbo_nvfp4.json
 
 operations:
   generate:

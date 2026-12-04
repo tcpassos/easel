@@ -75,7 +75,73 @@
           }
         ],
         "workflows": []
-      }
+      },
+      "variants": [
+        {
+          "name": "turbo_fp8_scaled",
+          "files": {
+            "model": "krea2_turbo_fp8_scaled.safetensors"
+          },
+          "params": {},
+          "requirements": {
+            "min_vram_gb": 16,
+            "container_disk_gb": 20,
+            "volume_gb": 40
+          },
+          "config": {
+            "schemaVersion": 1,
+            "nodes": [],
+            "models": [
+              {
+                "category": "diffusion_models",
+                "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_fp8_scaled.safetensors"
+              },
+              {
+                "category": "text_encoders",
+                "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+              },
+              {
+                "category": "vae",
+                "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
+              }
+            ],
+            "workflows": []
+          }
+        },
+        {
+          "name": "turbo_nvfp4",
+          "files": {
+            "model": "krea2_turbo_nvfp4.safetensors"
+          },
+          "params": {
+            "model": "krea2_turbo_nvfp4.safetensors"
+          },
+          "requirements": {
+            "min_vram_gb": 12,
+            "container_disk_gb": 20,
+            "volume_gb": 30
+          },
+          "config": {
+            "schemaVersion": 1,
+            "nodes": [],
+            "models": [
+              {
+                "category": "diffusion_models",
+                "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_nvfp4.safetensors"
+              },
+              {
+                "category": "text_encoders",
+                "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+              },
+              {
+                "category": "vae",
+                "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
+              }
+            ],
+            "workflows": []
+          }
+        }
+      ]
     }
   ]
 }

@@ -272,7 +272,7 @@ async def test_use_file_makes_every_render_use_the_file(with_default_model, monk
 
     chosen = json.loads(await server.use_file("model", "anima-v2.safetensors"))
     assert chosen["status"] == "ok" and chosen["in_use"] == "anima-v2.safetensors"
-    assert "in use: `anima-v2.safetensors`" in server.get_guide()
+    assert "in use: `anima-v2.safetensors`" in await server.get_guide()
 
     await server.render("a lighthouse")
     await server.render("a lighthouse", params={"model": DEFAULT_MODEL, "steps": 12})
@@ -283,7 +283,7 @@ async def test_use_file_makes_every_render_use_the_file(with_default_model, monk
     assert reset["in_use"] == DEFAULT_MODEL
     await server.render("a lighthouse")
     assert seen[2] == {}
-    assert "in use:" not in server.get_guide()
+    assert "in use:" not in await server.get_guide()
 
 
 def test_same_family_ignores_the_prefix_the_weights_were_saved_under():

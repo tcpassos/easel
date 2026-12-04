@@ -13,9 +13,25 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from easel.modelpkg import list_packages, load_package
+from easel.modelpkg import ModelPackage, list_packages, load_package
 
 INDEX_FILE = "index.json"
+
+
+def _needs(pkg: ModelPackage) -> dict:
+    """The requirements and the comfyforge config of a package (or one variant of it)."""
+    req = pkg.requirements
+    if not req:
+        return {}
+    needs: dict = {"requirements": {
+        "min_vram_gb": req.min_vram_gb,
+        "container_disk_gb": req.container_disk_gb,
+        "volume_gb": req.volume_gb,
+    }}
+    if req.comfyforge_config:
+        needs["config"] = json.loads(
+            (pkg.root / req.comfyforge_config).read_text(encoding="utf-8"))
+    return needs
 
 
 def build_index(models_dir: Path) -> dict:
@@ -31,16 +47,14 @@ def build_index(models_dir: Path) -> dict:
             "library": sorted(pkg.library),
             "vocabulary": pkg.vocabulary,
         }
-        req = pkg.requirements
-        if req:
-            entry["requirements"] = {
-                "min_vram_gb": req.min_vram_gb,
-                "container_disk_gb": req.container_disk_gb,
-                "volume_gb": req.volume_gb,
-            }
-            if req.comfyforge_config:
-                entry["config"] = json.loads(
-                    (pkg.root / req.comfyforge_config).read_text(encoding="utf-8"))
+        entry.update(_needs(pkg))
+        if pkg.variants:
+            # The entry's own requirements and config stay the package's, for a
+            # reader that does not know variants.
+            entry["variants"] = [
+                {"name": name, "files": pkg.variant_files[name],
+                 "params": pkg.variants[name].params, **_needs(pkg.with_variant(name))}
+                for name in pkg.variants]
         packages.append(entry)
     return {"schemaVersion": 1, "packages": packages}
 
