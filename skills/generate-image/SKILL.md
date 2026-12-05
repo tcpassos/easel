@@ -19,7 +19,14 @@ no added tags and no rewriting.
 ## 1. Read the model guide
 
 Call `get_guide` once per conversation, before writing any prompt. It returns the
-prompt format for the active image model and the sizes and params `render` accepts.
+prompt format for the image model and the sizes and params `render` accepts.
+
+When more than one image model is installed, `get_guide` returns the list of them
+instead. Choose by the request: the model the user named, else the one whose
+description fits what they asked for; ask only when neither tells. Call `get_guide`
+again with `package` set to it, and pass the same `package` to `render` and to every
+other easel tool for that image. Say which model you used. Each model has its own
+guide: when a later request suits another model, read that model's guide first.
 Everything about tags, prompt structure and negative prompts comes from that guide,
 never from memory of other models.
 

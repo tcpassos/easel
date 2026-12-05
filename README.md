@@ -39,11 +39,18 @@ content filtering in place. easel does not ship the files and has no filter of i
 A package can name more than one file of its model (`variants` in `model.yaml`), each
 with the param defaults and the requirements that go with that file. A variant is named
 after its file, not with a label of its own. Which one a render uses, in order: the file
-the render's `params` or `use_file` names, the one in `EASEL_MODEL`
-(`krea2:turbo_nvfp4`), the first one ComfyUI has installed, the first one declared.
+the render's `params` or `use_file` names, the first one ComfyUI has installed, the
+first one declared.
 `check_environment` reports the one in effect and what decided it.
 
-One package is active at a time (`EASEL_MODEL`). The table mirrors each package's
+Nothing names the model in easel's configuration. easel loads every package and
+asks ComfyUI which model files it has: with the files of one package installed, that
+package is used. With more than one, `get_guide` lists them, and the agent passes
+`package` to `get_guide`, `render` and the other tools, choosing by what the user asked
+for. With none, `check_environment` lists the files each package needs. Naming a
+`package` also works before a ComfyUI exists, to read what a machine needs.
+
+The table mirrors each package's
 `model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
 fails when a package is missing from it. `models/index.json` is the same list for
 tools (comfyforge reads it); regenerate it with `python -m easel.catalog` after
@@ -98,7 +105,6 @@ All through environment variables.
 |---|---|---|
 | `EASEL_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers by default. The `connect` tool overrides it at runtime |
 | `EASEL_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
-| `EASEL_MODEL` | `anima` | Which folder under `models/` is active. `<package>:<variant>` also names one of the package's `variants`; without it easel uses the first one whose file ComfyUI has. An unknown variant is an error that lists the ones declared |
 | `EASEL_MODELS_DIR` | `<repo>/models` | Where model packages live |
 | `EASEL_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
 | `EASEL_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |

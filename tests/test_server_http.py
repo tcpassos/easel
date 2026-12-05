@@ -65,7 +65,7 @@ def _free_port() -> int:
 
 
 def _env(tmp_path, **extra) -> dict[str, str]:
-    env = dict(os.environ, EASEL_DATA_DIR=str(tmp_path / "data"), EASEL_MODEL="anima",
+    env = dict(os.environ, EASEL_DATA_DIR=str(tmp_path / "data"),
                EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_TRANSPORT="http")
     env.pop("EASEL_PUBLIC_URL", None)
     return {**env, **extra}

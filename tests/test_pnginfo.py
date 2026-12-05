@@ -15,6 +15,8 @@ from easel.render import pnginfo
 from easel.render.client import ComfyClient
 from easel.settings import PROJECT_ROOT
 
+ONLY_PACKAGE = "anima"
+
 ANIMA = PROJECT_ROOT / "models" / "anima"
 DEFAULT_MODEL = "anima-turbo-v1.1.safetensors"
 DEFAULT_VERSION = 3263843
@@ -94,7 +96,7 @@ async def test_install_file_records_a_civitai_download(monkeypatch, tmp_path):
     monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
     monkeypatch.setattr(server, "_settings", None)
-    monkeypatch.setattr(server, "_package", None)
+    monkeypatch.setattr(server, "_packages", None)
 
     class Client:
         async def model_files(self, folder):
@@ -176,7 +178,7 @@ async def test_a_render_looks_up_only_the_files_it_knows_nothing_of(monkeypatch,
     monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
     monkeypatch.setattr(server, "_settings", None)
-    monkeypatch.setattr(server, "_package", None)
+    monkeypatch.setattr(server, "_packages", None)
     asked: list[tuple[str, str]] = []
 
     def fake_identify(data_dir, models_dir, folder, name):

@@ -75,16 +75,15 @@ class _Comfy:
 
 @pytest.fixture
 def demo(monkeypatch, tmp_path):
-    """Serve the demo package; returns a function that sets EASEL_MODEL and the files
-    ComfyUI lists."""
+    """Serve the demo package alone; returns a function that sets the files ComfyUI
+    lists."""
     _write(tmp_path / "models" / "demo")
     monkeypatch.setenv("EASEL_MODELS_DIR", str(tmp_path / "models"))
     monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
 
-    def use(model: str = "demo", files=()):
-        monkeypatch.setenv("EASEL_MODEL", model)
+    def use(files=()):
         monkeypatch.setattr(server, "_settings", None)
-        monkeypatch.setattr(server, "_package", None)
+        monkeypatch.setattr(server, "_packages", None)
         monkeypatch.setattr(server, "_client", lambda: _Comfy(files))
 
     return use
@@ -125,30 +124,20 @@ def test_a_broken_variant_fails_at_load(tmp_path, old, new, fragment):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model, files, variant, source", [
-    ("demo", [], "turbo_fp8", "default"),
-    ("demo", [FP4], "turbo_fp4", "installed"),
-    ("demo", [RAW, FP4, FP8], "turbo_fp8", "installed"),        # declared order, not listed order
-    ("demo:raw_fp8", [FP4], "raw_fp8", "EASEL_MODEL"),          # named wins over installed
+@pytest.mark.parametrize("files, variant, source", [
+    ([], "turbo_fp8", "default"),
+    ([FP4], "turbo_fp4", "installed"),
+    ([RAW, FP4, FP8], "turbo_fp8", "installed"),                # declared order, not listed order
 ])
-async def test_the_variant_in_effect(demo, model, files, variant, source):
-    demo(model, files)
+async def test_the_variant_in_effect(demo, files, variant, source):
+    demo(files)
     pkg, decided = await server.active_package()
     assert (pkg.variant, decided) == (variant, source)
 
 
 @pytest.mark.asyncio
-async def test_an_unknown_variant_is_an_error_that_lists_them(demo):
-    demo("demo:light")
-    report = json.loads(await server.check_environment())
-    assert report["ready"] is False
-    assert "no variant 'light'" in report["package"] and "turbo_fp4" in report["package"]
-    assert json.loads(await server.get_guide())["status"] == "error"
-
-
-@pytest.mark.asyncio
 async def test_the_file_a_render_names_brings_its_values(demo, monkeypatch):
-    demo("demo", [FP8, FP4, RAW, "demo_finetune.safetensors"])
+    demo([FP8, FP4, RAW, "demo_finetune.safetensors"])
     seen: list[dict] = []
 
     async def fake_start(client, pkg, gens, **kw):
@@ -183,7 +172,7 @@ async def test_the_file_a_render_names_brings_its_values(demo, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_check_environment_reports_the_variant_and_a_missing_file(demo):
-    demo("demo", [FP4])
+    demo([FP4])
     report = json.loads(await server.check_environment())
     assert report["ready"] is True
     assert (report["variant"], report["variant_source"]) == ("turbo_fp4", "installed")
@@ -193,12 +182,12 @@ async def test_check_environment_reports_the_variant_and_a_missing_file(demo):
     assert report["weights"] == [
         {"kind": "model", "param": "model", "file": FP4, "installed": True}]
 
-    demo("demo:turbo_fp4", [])
+    demo([])
     report = json.loads(await server.check_environment())
     assert report["ready"] is True                               # a missing file never clears it
-    assert report["variant_source"] == "EASEL_MODEL"
-    assert report["weights"] == [{"kind": "model", "param": "model", "file": FP4,
-                                  "installed": False, "url": f"https://example.test/m/{FP4}"}]
+    assert (report["variant"], report["variant_source"]) == ("turbo_fp8", "default")
+    assert report["weights"] == [{"kind": "model", "param": "model", "file": FP8,
+                                  "installed": False, "url": f"https://example.test/m/{FP8}"}]
 
 
 def test_the_catalog_lists_variants_and_keeps_the_package_entry(tmp_path):

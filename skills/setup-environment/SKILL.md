@@ -27,7 +27,10 @@ in [local.md](local.md).
 Make these reads first, every time:
 
 1. `check_environment`. Note `ready`, `comfyui_url`, and the `requirements` block
-   (VRAM, disk sizes, and the path of the package's base comfyforge config).
+   (VRAM, disk sizes, and the path of the package's base comfyforge config). When it
+   answers with a `packages` list instead (no ComfyUI yet, or none or several models
+   installed), settle with the user which model the environment is for and call it
+   again with `package` set to that name.
 2. If the Runpod tools are present, list the pods. Only pods whose name starts with
    `easel-` are candidates.
 

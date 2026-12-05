@@ -76,7 +76,7 @@ data/                                          ignorado pelo git (imagens, datas
 
 `EASEL_COMFYUI_URL` (padrão `http://127.0.0.1:8188`), `EASEL_COMFYUI_AUTH` (valor do
 cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
-`EASEL_MODEL` (padrão `anima`), `EASEL_MODELS_DIR`, `EASEL_DATA_DIR`,
+`EASEL_MODELS_DIR`, `EASEL_DATA_DIR`,
 `EASEL_RENDER_WAIT` (padrão 100 segundos), `EASEL_COMFYUI_MODELS_DIR` e
 `EASEL_COMFYUI_OUTPUT_DIR` (pastas `models` e `output` do ComfyUI, quando o easel está
 no mesmo disco).

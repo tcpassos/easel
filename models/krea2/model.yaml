@@ -26,8 +26,8 @@ requirements:
 # The files of the model this package knows. Each is named after its file and holds
 # what differs from the defaults in this file: the params and the requirements. The
 # first is used when nothing else decides. Which one a render uses, in order: the
-# file the render or `use_file` names, the one in EASEL_MODEL (`krea2:turbo_nvfp4`),
-# the first one ComfyUI has installed, the first one here.
+# file the render or `use_file` names, the first one ComfyUI has installed, the
+# first one here.
 variants:
   turbo_fp8_scaled: {}    # the defaults in this file
   # 7.7 GB instead of 13.1 GB. Measured on an RTX A6000: a render peaks at 8.4 to

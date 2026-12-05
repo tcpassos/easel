@@ -1,8 +1,9 @@
 """The plugin's MCP server (stdio).
 
 Run with `python -m easel.server`. The tool set is fixed and model-agnostic:
-which image model is driven, and how, comes from the active model package
-(`models/<name>/`). stdout belongs to the MCP protocol, so logging goes to stderr.
+which image model is driven, and how, comes from a model package
+(`models/<name>/`): the one whose files ComfyUI has, or the one a call names.
+stdout belongs to the MCP protocol, so logging goes to stderr.
 """
 from __future__ import annotations
 
@@ -30,17 +31,20 @@ logger = logging.getLogger("easel.server")
 
 INSTRUCTIONS = """\
 Generates images with the user's own ComfyUI. Call `get_guide` first, once per
-conversation: it returns how to write a prompt for the active image model and which
-sizes and params `render` accepts. For a model that uses tags, the tag tools (checking
-tags, finding a tag for an idea, looking up a character) come from a separate server,
-mcp-danbooru, as `get_guide` says. Then `render`. `list_library` names the model files and LoRAs ComfyUI actually has;
-pass one of those names in `params`, and do not invent a filename. `install_file` downloads
-a LoRA or a model version by link, only after the user confirms it; `use_file` makes a
-model file the one every later render uses. `list_generations`
-lists earlier renders; `get_generation` opens one by id. If a render comes back
-"running", call `get_generation`. If a render fails for a reason you cannot fix by
-changing the inputs, call `check_environment`. To use a different ComfyUI (for example
-a cloud pod that was just started), call `connect` with its address."""
+conversation: it returns how to write a prompt for the image model and which sizes
+and params `render` accepts. When ComfyUI has more than one image model easel knows,
+`get_guide` lists them instead: choose the one that suits the request (the one the
+user named, if they named one), call `get_guide` again with `package` set to it, and
+pass the same `package` to every other tool. For a model that uses tags, the tag tools
+(checking tags, finding a tag for an idea, looking up a character) come from a separate
+server, mcp-danbooru, as `get_guide` says. Then `render`. `list_library` names the model
+files and LoRAs ComfyUI actually has; pass one of those names in `params`, and do not
+invent a filename. `install_file` downloads a LoRA or a model version by link, only
+after the user confirms it; `use_file` makes a model file the one every later render
+uses. `list_generations` lists earlier renders; `get_generation` opens one by id. If a
+render comes back "running", call `get_generation`. If a render fails for a reason you
+cannot fix by changing the inputs, call `check_environment`. To use a different ComfyUI
+(for example a cloud pod that was just started), call `connect` with its address."""
 
 mcp = MCPServer("easel", instructions=INSTRUCTIONS)
 
@@ -48,7 +52,14 @@ mcp = MCPServer("easel", instructions=INSTRUCTIONS)
 PREVIEW_MAX_SIDE = 1024
 
 _settings: PluginSettings | None = None
-_package: ModelPackage | None = None
+#: Every model package under `models/` that loads, by folder name. None until first use.
+_packages: dict[str, ModelPackage] | None = None
+#: Packages that did not load, with the reason. They are left out, not fatal.
+_broken: dict[str, str] = {}
+
+
+class PackageChoice(PackageError):
+    """No single package can be picked for the caller: it has to name one."""
 
 
 def settings() -> PluginSettings:
@@ -58,21 +69,99 @@ def settings() -> PluginSettings:
     return _settings
 
 
-def package() -> ModelPackage:
-    """The active model package, loaded and validated on first use."""
-    global _package
-    if _package is None:
+def packages() -> dict[str, ModelPackage]:
+    """The model packages easel ships, loaded and validated on first use. Which of
+    them can render is a question for ComfyUI (see `available`)."""
+    global _packages
+    if _packages is None:
         cfg = settings()
-        root = cfg.models_dir / cfg.model
-        if not root.is_dir():
-            available = ", ".join(list_packages(cfg.models_dir)) or "none"
-            raise PackageError(f"model package '{cfg.model}' not found in {cfg.models_dir} "
-                               f"(available: {available})")
-        loaded = load_package(root)
-        if cfg.variant:
-            loaded.with_variant(cfg.variant)  # an unknown name fails here, with the list
-        _package = loaded
-    return _package
+        loaded: dict[str, ModelPackage] = {}
+        _broken.clear()
+        for name in list_packages(cfg.models_dir):
+            try:
+                loaded[name] = load_package(cfg.models_dir / name)
+            except PackageError as exc:
+                _broken[name] = str(exc)
+                logger.error("model package '%s' left out: %s", name, exc)
+        _packages = loaded
+    return _packages
+
+
+def package(name: str | None = None) -> ModelPackage:
+    """The package called `name`. Without a name, the only one there is."""
+    known = packages()
+    if name is None:
+        if len(known) == 1:
+            return next(iter(known.values()))
+        raise PackageChoice(f"name a model package: {', '.join(known) or 'none loads'}")
+    pkg = known.get(name)
+    if pkg is None:
+        if name in _broken:
+            raise PackageError(f"model package '{name}' does not load: {_broken[name]}")
+        raise PackageError(f"no model package '{name}' in {settings().models_dir} "
+                           f"(there are: {', '.join(known) or 'none'})")
+    return pkg
+
+
+#: `package` under a name the tools can use: their own `package` argument hides it.
+_named = package
+
+
+async def _listed(folders: set[str]) -> dict[str, list[str]] | None:
+    """{folder: files ComfyUI lists}. None when ComfyUI cannot be asked."""
+    client = _client()
+    if not hasattr(client, "model_files"):
+        return None
+    try:
+        return {folder: await client.model_files(folder) for folder in sorted(folders)}
+    except ComfyError:
+        return None
+
+
+def _is_installed(pkg: ModelPackage, listed: dict[str, list[str]]) -> bool:
+    """Whether ComfyUI has the model file(s) of the package: those of any variant, or
+    the ones chosen with `use_file`. A package that names no file always counts."""
+    folders = pkg.file_folders()
+    if not folders:
+        return True
+    candidates = pkg.known_files()
+    chosen = {param: file for param, file in _chosen(pkg).items() if param in folders}
+    if chosen:
+        candidates.append({**candidates[0], **chosen})
+    return any(all(library.file_installed(listed[folders[param]], file)
+                   for param, file in files.items()) for files in candidates)
+
+
+async def available() -> list[str] | None:
+    """Names of the packages whose model ComfyUI has installed, in the order easel
+    lists them. None when ComfyUI cannot be asked."""
+    known = packages()
+    listed = await _listed({folder for pkg in known.values()
+                            for folder in pkg.file_folders().values()})
+    if listed is None:
+        return None
+    return [name for name, pkg in known.items() if _is_installed(pkg, listed)]
+
+
+async def resolve(name: str | None) -> ModelPackage:
+    """The package a call is about: the one it names, else the only one there is, else
+    the only one installed in ComfyUI. Otherwise the caller has to choose."""
+    known = packages()
+    if name is not None or len(known) <= 1:
+        return package(name)
+    names = await available()
+    every = ", ".join(known)
+    if names is None:
+        raise PackageChoice("ComfyUI did not answer, so easel cannot tell which image model "
+                            f"is installed. Pass `package`: one of {every}.")
+    if len(names) == 1:
+        return known[names[0]]
+    if not names:
+        raise PackageChoice(f"ComfyUI has none of the image models easel knows ({every}). "
+                            "`check_environment` lists the files each one needs; pass "
+                            "`package` to work with one anyway.")
+    raise PackageChoice(f"ComfyUI has more than one image model: {', '.join(names)}. "
+                        "Pass `package` with the one to use.")
 
 
 #: Variant copies of the loaded package, kept with the package they were made from.
@@ -108,20 +197,19 @@ async def _installed_variant(pkg: ModelPackage) -> str | None:
 
 
 async def active_package(params: dict[str, Any] | None = None, *,
+                         package: str | None = None,
                          detect: bool = True) -> tuple[ModelPackage, str | None]:
-    """The package with the variant in effect applied, and what decided it.
+    """The package a call is about (see `resolve`) with the variant in effect applied,
+    and what decided the variant.
 
     In order: the variant whose file the render names or `use_file` chose ("file"),
-    the one in `EASEL_MODEL` ("EASEL_MODEL"), the first whose files ComfyUI has
-    ("installed"), the first declared ("default"). A package without variants is
-    returned as loaded, with None."""
-    pkg = package()
+    the first whose files ComfyUI has ("installed"), the first declared ("default").
+    A package without variants is returned as loaded, with None."""
+    pkg = await resolve(package)
     if not pkg.variants:
         return pkg, None
     name = pkg.variant_for({**_chosen(pkg), **(params or {})})
     source = "file"
-    if name is None and settings().variant:
-        name, source = settings().variant, "EASEL_MODEL"
     if name is None and detect:
         name, source = await _installed_variant(pkg), "installed"
     if name is None:
@@ -209,16 +297,26 @@ def _fail(exc: Exception) -> list[Any]:
 
 
 @mcp.tool()
-async def get_guide() -> str:
-    """Start here. Returns how to write a prompt for the active image model, plus the
-    sizes and params `render` accepts. Read it before writing any prompt; one call per
-    conversation is enough."""
+async def get_guide(package: str | None = None) -> str:
+    """Start here. Returns how to write a prompt for the image model, plus the sizes
+    and params `render` accepts. Read it before writing any prompt; one call per
+    conversation and model is enough. When there is more than one image model to
+    choose from, it returns the list instead: call it again with `package`.
+
+    Args:
+        package: A model name from that list. Omit it when there is one model.
+    """
     try:
-        pkg, _ = await active_package()
+        pkg, _ = await active_package(package=package)
+    except PackageChoice as exc:
+        return await _model_list(str(exc))
     except PackageError as exc:
         return _fail(exc)[0]
     op = pkg.operation(gen_mod.OPERATION)
     lines = [f"# Model: {pkg.name}", ""]
+    if package is not None and len(packages()) > 1:
+        lines += [(f'This guide is for `{pkg.name}` only. Pass `package: "{pkg.name}"` to '
+                   "`render` and to every other tool that takes it."), ""]
     lines += ["Takes a negative prompt." if pkg.negative
               else "Does NOT take a negative prompt; do not pass one.", ""]
     lines += ["## Sizes for `render`"]
@@ -249,8 +347,8 @@ async def get_guide() -> str:
 @mcp.tool(structured_output=False)
 async def render(prompt: str, negative_prompt: str | None = None, seed: int | None = None,
                  size: str | None = None, params: dict[str, Any] | None = None,
-                 scene: str | None = None) -> list[Any]:
-    """Render one image with the active model and return it. Read `get_guide` first.
+                 scene: str | None = None, package: str | None = None) -> list[Any]:
+    """Render one image and return it. Read `get_guide` first.
 
     Args:
         prompt: The full positive prompt, exactly as the model should receive it.
@@ -261,14 +359,16 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         params: Overrides for the tunable params from get_guide.
         scene: The scene sheet this prompt was written from, in plain language. Stored
             with the generation so the scene can be revised later. Not sent to the model.
+        package: The model to render with, when get_guide listed more than one: the
+            one whose guide the prompt was written from.
 
     Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
     render outlasts this call the status is "running": call get_generation to collect it.
     """
     cfg = settings()
     try:
-        merged = {**_chosen(package()), **(params or {})}
-        pkg, _ = await active_package(params)
+        pkg, _ = await active_package(params, package=package)
+        merged = {**_chosen(pkg), **(params or {})}
         client = _client()
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
@@ -292,7 +392,8 @@ async def get_generation(generation_id: str) -> list[Any]:
         return _fail(LookupError(f"no generation with id '{generation_id}'"))
     try:
         gen = await gen_mod.finish(_client(), gen, cfg.generations_dir, cfg.images_dir,
-                                   timeout=cfg.render_wait, **_tagging())
+                                   timeout=cfg.render_wait,
+                                   **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
         return _fail(exc)
     return _report(gen, with_inputs=True)
@@ -304,36 +405,46 @@ MAX_ENVIRONMENT_WAIT = 90
 
 
 @mcp.tool()
-async def check_environment(wait_seconds: int = 0) -> str:
-    """Check that the plugin can render: the model package loads, ComfyUI answers, and
-    every node type the workflows use is installed. `ready` is true only when all three
+async def check_environment(wait_seconds: int = 0, package: str | None = None) -> str:
+    """Check that the plugin can render: a model package loads, ComfyUI answers, and
+    every node type the workflow uses is installed. `ready` is true only when all three
     hold. Also reports what a machine needs to run the model (`requirements`) and
     whether each default weight file from the package library is installed (`weights`).
-    A missing weight does not by itself make `ready` false.
+    A missing weight does not by itself make `ready` false. When no single model is
+    meant (none or several installed, and no `package`), it reports each one under
+    `packages` instead.
 
     Args:
         wait_seconds: Keep checking for up to this many seconds (at most 90) until
             ComfyUI answers. Use it after starting a machine, and call again while
             `ready` is false and the error says ComfyUI is not up yet.
+        package: The model to check. Needed to read `requirements` before a ComfyUI
+            exists, when easel knows more than one model.
     """
     cfg = settings()
     url, source = comfyui_url()
     report: dict[str, Any] = {"ready": False,
                               "comfyui_url": url, "comfyui_url_source": source,
                               "comfyui_auth": _auth_state(url),
-                              "model": cfg.model,
                               "data_dir": str(cfg.data_dir)}
     try:
-        # Before ComfyUI answers nothing can be detected: report the variant that
-        # holds without it, so a machine can still be sized from `requirements`.
-        pkg, source = await active_package(detect=False)
-        report["package"] = "ok"
+        known = packages()
+        # The package the caller means, when that needs no ComfyUI to tell.
+        target = _named(package) if package or len(known) == 1 else None
     except PackageError as exc:
         report["package"] = f"error: {exc}"
         return json.dumps(report, ensure_ascii=False, indent=2)
-    _describe_variant(report, pkg, source)
-    if pkg.vocabulary:
-        report["vocabulary"] = f"{pkg.vocabulary} (tag tools served by mcp-danbooru)"
+    if _broken:
+        report["broken_packages"] = dict(_broken)
+    if target is not None:
+        # Before ComfyUI answers nothing can be detected: report the variant that
+        # holds without it, so a machine can still be sized from `requirements`.
+        report["model"] = target.name
+        report["package"] = "ok"
+        early, decided = await active_package(package=target.name, detect=False)
+        _describe_variant(report, early, decided)
+    else:
+        report["packages"] = [await _package_report(pkg, None) for pkg in known.values()]
     deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
     while True:
         try:
@@ -346,8 +457,45 @@ async def check_environment(wait_seconds: int = 0) -> str:
         except ComfyError as exc:
             if time.monotonic() >= deadline:
                 report["comfyui"] = f"error: {exc}"
+                if target is None:
+                    report["next"] = ("Pass `package` to read what one model needs "
+                                      "before a ComfyUI exists.")
                 return json.dumps(report, ensure_ascii=False, indent=2)
             await asyncio.sleep(5)
+    names = await available()
+    if target is None and names is not None and len(names) == 1:
+        target = known[names[0]]
+        report["model"] = target.name
+        report["package"] = "ok"
+    if target is not None:
+        report.pop("packages", None)
+        detail = await _package_report(target, installed)
+        report["ready"] = detail.pop("ready")
+        report.update(detail)
+        return json.dumps(report, ensure_ascii=False, indent=2)
+    report["packages"] = [
+        {**await _package_report(pkg, installed),
+         "installed": None if names is None else name in names}
+        for name, pkg in known.items()]
+    report["ready"] = any(item["ready"] and item["installed"] for item in report["packages"])
+    report["next"] = ("More than one model is installed: pass `package` to the tools."
+                      if names else "No model easel knows is installed: `weights` of each "
+                      "package names its file and link.")
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict[str, Any]:
+    """What `check_environment` says about one package. `installed` is the node types
+    ComfyUI has, or None before it answers: then only what needs no ComfyUI."""
+    active, decided = await active_package(package=pkg.name, detect=installed is not None)
+    detail: dict[str, Any] = {"name": pkg.name}
+    if installed is None:
+        detail.update({"title": pkg.title or pkg.name, "description": pkg.description or ""})
+    _describe_variant(detail, active, decided)
+    if pkg.vocabulary:
+        detail["vocabulary"] = f"{pkg.vocabulary} (tag tools served by mcp-danbooru)"
+    if installed is None:
+        return detail
     missing: dict[str, list[str]] = {}
     for op_name, graph in pkg.graphs.items():
         used = {n.get("class_type") for n in graph.values() if isinstance(n, dict)}
@@ -357,16 +505,27 @@ async def check_environment(wait_seconds: int = 0) -> str:
         absent = sorted(t for t in used if t and t not in installed)
         if absent:
             missing[op_name] = absent
-    report["missing_node_types"] = missing or "none"
-    report["ready"] = not missing
-    pkg, source = await active_package()
-    _describe_variant(report, pkg, source)
-    weights, weights_error = await _weight_report(pkg)
+    detail["missing_node_types"] = missing or "none"
+    detail["ready"] = not missing
+    weights, weights_error = await _weight_report(active)
     if weights:
-        report["weights"] = weights
+        detail["weights"] = weights
     if weights_error:
-        report["weights_error"] = weights_error
-    return json.dumps(report, ensure_ascii=False, indent=2)
+        detail["weights_error"] = weights_error
+    return detail
+
+
+async def _model_list(reason: str) -> str:
+    """What `get_guide` answers when the caller has to choose a model."""
+    names = await available()
+    lines = ["# Image models", "", reason, ""]
+    for name, pkg in packages().items():
+        state = "" if names is None else (" Installed." if name in names else " Not installed.")
+        lines.append(f"- `{name}`: {pkg.title or name}. {pkg.description or ''}{state}")
+    lines += ["", ("Choose the one that suits the request; when the user named a model, that "
+                   "one. Call `get_guide` again with `package` set to it, write the prompt from "
+                   "that guide, and pass the same `package` to `render` and the other tools.")]
+    return "\n".join(lines)
 
 
 def _describe_variant(report: dict[str, Any], pkg: ModelPackage, source: str | None) -> None:
@@ -466,8 +625,9 @@ def _clamp(value: int, maximum: int) -> int:
 
 
 @mcp.tool()
-async def list_library(kind: str, query: str | None = None, limit: int = 50) -> str:
-    """List files ComfyUI can load for one kind declared by the active model package.
+async def list_library(kind: str, query: str | None = None, limit: int = 50,
+                       package: str | None = None) -> str:
+    """List files ComfyUI can load for one kind declared by the model package.
 
     Call this before setting a model or a LoRA to anything other than the default in
     `get_guide`. Use a returned name as-is. `query` keeps every file whose path
@@ -477,9 +637,10 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50) -> 
         kind: A library kind from get_guide, such as the one that fills `model`.
         query: Words to narrow the list. Omit it for the whole folder.
         limit: How many names to return, up to 200.
+        package: The model, when get_guide listed more than one.
     """
     try:
-        pkg = package()
+        pkg = await resolve(package)
     except PackageError as exc:
         return _fail(exc)[0]
     entry = pkg.library.get(kind)
@@ -566,11 +727,10 @@ async def _settle() -> None:
         await asyncio.wait(running, timeout=IDENTIFY_GRACE)
 
 
-def _tagging(pkg: ModelPackage | None = None) -> dict[str, Any]:
-    """What `finish` needs to write the Civitai resources into the image."""
-    try:
-        pkg = pkg or package()
-    except PackageError:
+def _tagging(pkg: ModelPackage | None) -> dict[str, Any]:
+    """What `finish` needs to write the Civitai resources into the image. Nothing for
+    a generation whose package easel no longer has."""
+    if pkg is None:
         return {}
     return {"pkg": pkg, "civitai_version": _civitai_lookup(pkg), "settle": _settle,
             "output_dir": _shared_output_dir()}
@@ -594,7 +754,8 @@ def _install_unavailable() -> str | None:
 
 
 @mcp.tool()
-async def install_file(url: str, kind: str = "lora", name: str | None = None) -> str:
+async def install_file(url: str, kind: str = "lora", name: str | None = None,
+                       package: str | None = None) -> str:
     """Download a model file by link into ComfyUI's folder for one library kind.
 
     Only for a link the user gave and asked to install, or picked from a list you
@@ -612,12 +773,13 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None) ->
             civitai.red download link, or a model page link there that has `modelVersionId`.
         kind: A library kind from get_guide, such as `lora` or `model`.
         name: File name to save as, ending in .safetensors. Omit to use the link's name.
+        package: The model the file is for, when get_guide listed more than one.
     """
     reason = _install_unavailable()
     if reason:
         return _not_applicable(reason)
     try:
-        pkg, _ = await active_package()
+        pkg, _ = await active_package(package=package)
     except PackageError as exc:
         return _fail(exc)[0]
     entry = pkg.library.get(kind)
@@ -672,7 +834,7 @@ def _chosen(pkg: ModelPackage) -> dict[str, str]:
 
 
 @mcp.tool()
-async def use_file(kind: str, name: str | None = None) -> str:
+async def use_file(kind: str, name: str | None = None, package: str | None = None) -> str:
     """Make an installed file the one every later render uses, such as another version
     of the image model. Only when the user asked for it. An explicit value in a render's
     `params` still wins for that render. Call with no `name` to go back to the default.
@@ -681,9 +843,10 @@ async def use_file(kind: str, name: str | None = None) -> str:
         kind: A library kind from get_guide that fills one param, such as `model`.
             LoRAs are not chosen this way; pass them in `params` per render.
         name: A file name exactly as `list_library` returns it. Omit to reset.
+        package: The model the file belongs to, when get_guide listed more than one.
     """
     try:
-        pkg = package()
+        pkg = await resolve(package)
     except PackageError as exc:
         return _fail(exc)[0]
     entry = pkg.library.get(kind)
@@ -697,7 +860,7 @@ async def use_file(kind: str, name: str | None = None) -> str:
     data_dir = settings().data_dir
     if name is None:
         choices.write(data_dir, pkg.name, entry.param, None)
-        active, _ = await active_package()
+        active, _ = await active_package(package=pkg.name)
         return json.dumps({"status": "ok", "param": entry.param,
                            "in_use": active.operation(gen_mod.OPERATION).params[entry.param].default,
                            "note": "back to the package default"}, ensure_ascii=False, indent=2)
@@ -711,7 +874,7 @@ async def use_file(kind: str, name: str | None = None) -> str:
     choices.write(data_dir, pkg.name, entry.param, name)
     report = {"status": "ok", "param": entry.param, "in_use": name, "default": spec.default,
               "note": "every render now uses this file unless params say otherwise"}
-    active, source = await active_package()
+    active, source = await active_package(package=pkg.name)
     also = {k: v for k, v in pkg.variants[active.variant].params.items()
             if k != entry.param} if source == "file" else {}
     if also:

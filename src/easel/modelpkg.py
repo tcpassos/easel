@@ -212,6 +212,17 @@ class ModelPackage(BaseModel):
         return {entry.param: entry.folder for entry in self.library.values()
                 if entry.insert is None and entry.param in op.params}
 
+    def known_files(self) -> list[dict[str, str]]:
+        """The {param: file} sets the package names: one per variant, or the params'
+        own defaults when it declares none. Empty for a package that names no file."""
+        if self.variant_files:
+            return [dict(files) for files in self.variant_files.values()]
+        folders = self.file_folders()
+        if not folders:
+            return []
+        op = self.operations["generate"]
+        return [{param: str(op.params[param].default) for param in folders}]
+
     def variant_for(self, selection: dict[str, Any]) -> str | None:
         """The variant whose files are exactly the ones `selection` ({param: value})
         names, or None. A file no variant declares (a fine-tune) matches none."""

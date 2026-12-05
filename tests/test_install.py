@@ -9,6 +9,8 @@ import pytest
 
 from easel import install, server
 
+ONLY_PACKAGE = "anima"
+
 
 def _safetensors(payload: int) -> bytes:
     header = json.dumps({"__metadata__": {"format": "pt"}}).encode()
@@ -46,7 +48,7 @@ def shared(monkeypatch, tmp_path):
     monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
     monkeypatch.setattr(server, "_settings", None)
-    monkeypatch.setattr(server, "_package", None)
+    monkeypatch.setattr(server, "_packages", None)
 
     class Client:
         async def model_files(self, folder):

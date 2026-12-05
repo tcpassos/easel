@@ -31,7 +31,6 @@ class PluginSettings:
     comfyui_auth: str
     models_dir: Path
     data_dir: Path
-    model: str
     #: Seconds one tool call waits for a render before handing back a "running" generation.
     #: Kept under typical MCP client tool timeouts; `get_generation` resumes the wait.
     render_wait: float
@@ -53,9 +52,6 @@ class PluginSettings:
     comfyui_output_dir: Path | None = None
     #: Largest file `install_file` downloads, in MB.
     install_max_mb: int = 8192
-    #: A variant of the model package, from `EASEL_MODEL=<package>:<variant>`. Empty
-    #: lets easel pick: the first variant whose files ComfyUI has, else the first.
-    variant: str = ""
 
     @property
     def images_dir(self) -> Path:
@@ -67,14 +63,11 @@ class PluginSettings:
 
 
 def load_settings() -> PluginSettings:
-    model, _, variant = os.environ.get("EASEL_MODEL", "anima").strip().partition(":")
     return PluginSettings(
         comfyui_url=os.environ.get("EASEL_COMFYUI_URL", "http://127.0.0.1:8188").strip(),
         comfyui_auth=os.environ.get("EASEL_COMFYUI_AUTH", "").strip(),
         models_dir=_path("EASEL_MODELS_DIR", PROJECT_ROOT / "models"),
         data_dir=_path("EASEL_DATA_DIR", PROJECT_ROOT / "data"),
-        model=model.strip(),
-        variant=variant.strip(),
         render_wait=float(os.environ.get("EASEL_RENDER_WAIT", "100")),
         transport=os.environ.get("EASEL_TRANSPORT", "stdio").strip().lower() or "stdio",
         http_host=os.environ.get("EASEL_HTTP_HOST", "127.0.0.1").strip() or "127.0.0.1",

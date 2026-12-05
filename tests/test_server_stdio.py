@@ -66,6 +66,11 @@ class _Comfy(BaseHTTPRequestHandler):
                         "devices": [{"name": "cuda:0 Test GPU", "vram_total": 16 * 2**30}]})
         elif path == "/object_info":
             self._json({"UNETLoader": {}})
+        elif path == "/models/diffusion_models":
+            # Anima's file is the only image model here, so easel picks Anima itself.
+            self._json(["anima-turbo-v1.1.safetensors"])
+        elif path.startswith("/models/"):
+            self._json([])
         else:
             self._json({}, 404)
 
@@ -84,7 +89,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
     # The configured default points at nothing: the server only works once `connect`
     # has switched it to the fake ComfyUI, with no restart in between.
     env = dict(os.environ, EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_COMFYUI_AUTH="Bearer t0ken",
-               EASEL_DATA_DIR=str(tmp_path / "data"), EASEL_MODEL="anima")
+               EASEL_DATA_DIR=str(tmp_path / "data"))
     # Start the server from a directory that is NOT the project root, as MCP clients do.
     params = StdioServerParameters(command=sys.executable, args=["-m", "easel.server"],
                                    env=env, cwd=str(tmp_path))
@@ -97,7 +102,14 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
                          "connect", "list_library", "list_generations", "install_file",
                          "use_file"}
 
-        before = json.loads((await session.call_tool("check_environment", {})).content[0].text)
+        # No ComfyUI answers yet, so nothing says which model is installed: the report
+        # lists every package, and naming one gives what a machine needs to run it.
+        blind = json.loads((await session.call_tool("check_environment", {})).content[0].text)
+        assert blind["ready"] is False and "requirements" not in blind
+        assert [item["name"] for item in blind["packages"]] == ["anima", "krea2"]
+        assert all(item["requirements"]["min_vram_gb"] > 0 for item in blind["packages"])
+        before = json.loads((await session.call_tool(
+            "check_environment", {"package": "anima"})).content[0].text)
         assert before["comfyui_url_source"] == "default" and before["comfyui"].startswith("error")
         assert before["ready"] is False  # always present, even when nothing answers
         assert before["requirements"]["min_vram_gb"] > 0

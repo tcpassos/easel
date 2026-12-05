@@ -8,6 +8,8 @@ import pytest
 from easel import server
 from easel.render.client import ComfyUnauthorized, ComfyUnreachable
 
+ONLY_PACKAGE = "anima"
+
 
 class _Client:
     def __init__(self, outcomes):
@@ -26,7 +28,7 @@ class _Client:
 def env(monkeypatch, tmp_path):
     monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
-    monkeypatch.setattr(server, "_package", None)
+    monkeypatch.setattr(server, "_packages", None)
     naps = []
 
     async def nap(seconds):
