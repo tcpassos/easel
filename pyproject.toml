@@ -1,6 +1,6 @@
 [project]
 name = "easel"
-version = "0.3.4"
+version = "0.3.5"
 description = "Turn a chat idea into an image through your own ComfyUI: an MCP server and agent skill."
 readme = "README.md"
 license = { text = "MIT" }
