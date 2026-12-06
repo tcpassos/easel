@@ -96,6 +96,8 @@ Plain photographic and art terms all work. Useful ones:
 - One figure, portraits: `portrait`. A full-body standing figure, a poster: `tall`.
 - Two or more figures side by side, interiors: `landscape`. Landscapes, panoramas and
   cinematic frames: `wide`.
+- `large` is `square` at twice the side, for fine detail or a print. It takes three to
+  four times as long: use it only when the user asks for a large or detailed image.
 
 ## Style LoRAs
 

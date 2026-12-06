@@ -73,6 +73,7 @@ operations:
       landscape: [1280, 1024]
       tall: [1024, 1792]
       wide: [1792, 1024]
+      large: [2048, 2048]   # about 53 s on an RTX A6000, against 15 s for square
 
 # Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
 # {name, strength} spliced onto the sampler only when a render passes one. The

@@ -259,6 +259,9 @@ As imagens geradas pelo plugin instalado ficam em
     - Sem `--disable-smart-memory`: mesma sequência de 10 renders alternando os modelos
       levou 109 a 112 s contra 104 s com a flag, e o ComfyUI segurou 5 a 11 GB de VRAM a
       mais. A flag fica. Não foi testado vídeo, que é o motivo original dela.
+    - Krea 2 nvfp4 em 2048x2048: 53 s por render contra 15 s em 1024x1024 e 21 s em
+      1792x1024, cerca de 8,5 GB de VRAM além do LLM, composição coerente. Virou o
+      tamanho `large` do pacote. O fp8 não foi medido nesse tamanho.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
@@ -275,9 +278,6 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   Não rodou sozinha num pod, e o Sage (que só esse template instala) não foi exercitado
   com ela.
 - **Ícone do template do chat no Runpod**, que só muda pelo console.
-- **Tamanho `large` (2048x2048) no Krea 2.** O guia diz que o turbo vai até 2048 de
-  lado, mas o pacote só oferece até 1792. Falta medir tempo e VRAM num pod antes de
-  acrescentar.
 - **Aviso da licença do Krea 2.** Está no README do easel, no `model.yaml` e nos READMEs
   do chat. O chat e o cartão do comfyforge não mostram nada; para o cartão, o catálogo
   precisaria de um campo de licença.
