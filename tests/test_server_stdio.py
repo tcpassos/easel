@@ -100,7 +100,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
         # The tag tools moved to the mcp-danbooru server.
         assert tools == {"get_guide", "render", "get_generation", "check_environment",
                          "connect", "list_library", "list_generations", "install_file",
-                         "use_file"}
+                         "use_file", "mark_area", "canvas_image", "save_mask", "inpaint"}
 
         # No ComfyUI answers yet, so nothing says which model is installed: the report
         # lists every package, and naming one gives what a machine needs to run it.

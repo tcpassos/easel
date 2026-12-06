@@ -207,16 +207,26 @@ def load_generation(generations_dir: Path, generation_id: str) -> Generation | N
 async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *, prompt: str,
                 negative_prompt: str | None = None, seed: int | None = None,
                 size: str | None = None, params: dict[str, Any] | None = None,
-                scene: str | None = None) -> Generation:
-    """Submit a generation to ComfyUI and persist it as "running"."""
+                scene: str | None = None, operation: str = OPERATION,
+                edit: Callable[[dict], None] | None = None,
+                dimensions: tuple[int, int] | None = None) -> Generation:
+    """Submit a generation to ComfyUI and persist it as "running".
+
+    `edit` changes the filled graph before it is sent, for an operation built on the
+    `generate` workflow; `dimensions` is then the size of the image it works on."""
     used_seed = random_seed() if seed is None else int(seed)
     graph, resolved = build_graph(pkg, prompt=prompt, negative_prompt=negative_prompt,
                                   seed=used_seed, size=size, params=params)
-    ui_workflow = pkg.ui_workflows.get(OPERATION)
+    if edit is not None:
+        edit(graph)
+    if dimensions is not None:
+        resolved = {**resolved, "size": "source", "width": dimensions[0], "height": dimensions[1]}
+    ui_workflow = pkg.ui_workflows.get(OPERATION) if edit is None else None
     prompt_id = await client.submit(
         graph, extra_pnginfo={"workflow": ui_workflow} if ui_workflow else None)
     gen = Generation(
-        id=new_generation_id(), model=pkg.name, status="running", prompt_id=prompt_id,
+        id=new_generation_id(), model=pkg.name, operation=operation, status="running",
+        prompt_id=prompt_id,
         prompt=prompt, negative_prompt=(negative_prompt or "") if pkg.negative else None,
         scene=(scene or "").strip() or None,
         seed=used_seed, size=resolved["size"], width=resolved["width"],

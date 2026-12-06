@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Mark an area</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
+         color: var(--color-text-primary, CanvasText); padding: 8px; }
+  #stage { position: relative; display: inline-block; max-width: 100%; line-height: 0;
+           border-radius: 8px; overflow: hidden; touch-action: none; }
+  #stage img { max-width: 100%; height: auto; display: block; user-select: none;
+               -webkit-user-drag: none; }
+  #paint { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .55;
+           cursor: crosshair; touch-action: none; }
+  #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+           border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+           background: transparent; color: inherit; }
+  button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 18%, transparent); }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  label { display: flex; align-items: center; gap: 6px; }
+  #status { margin-top: 6px; min-height: 1.4em; }
+  #status.error { color: #dc2626; }
+</style>
+</head>
+<body>
+<div id="stage" hidden>
+  <img id="picture" alt="The image to mark">
+  <canvas id="paint"></canvas>
+</div>
+<div id="bar" hidden>
+  <button id="brush" aria-pressed="true">Brush</button>
+  <button id="eraser" aria-pressed="false">Eraser</button>
+  <label>Size <input id="size" type="range" min="8" max="160" value="48"></label>
+  <button id="clear">Clear</button>
+  <button id="done" class="primary">Done</button>
+</div>
+<div id="status" role="status">Loading the image…</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const stage = $("stage"), picture = $("picture"), paint = $("paint"), bar = $("bar");
+  const status = $("status");
+  const ctx = paint.getContext("2d");
+  let generationId = null, erasing = false, drawing = false, last = null, loaded = false;
+  // What was drawn, in order: { size, erase, points: [[x, y], ...] } in canvas pixels.
+  let strokes = [], current = null;
+
+  // ---- JSON-RPC over postMessage: the page is a client of the chat program. ----
+  let nextId = 1;
+  const pending = new Map();
+  const handlers = {};
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+    });
+  }
+  function notify(method, params) {
+    window.parent.postMessage({ jsonrpc: "2.0", method, params: params || {} }, "*");
+  }
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && !msg.method) {
+      const waiter = pending.get(msg.id);
+      if (!waiter) return;
+      pending.delete(msg.id);
+      if (msg.error) waiter.reject(new Error(msg.error.message || "request failed"));
+      else waiter.resolve(msg.result);
+    } else if (msg.method && msg.id !== undefined) {
+      // A request from the chat program. Only `ping` is expected.
+      window.parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*");
+    } else if (msg.method && handlers[msg.method]) {
+      handlers[msg.method](msg.params || {});
+    }
+  });
+
+  function say(text, isError) {
+    status.textContent = text;
+    status.className = isError ? "error" : "";
+  }
+
+  // What a tool answered: its structured content, or its one JSON text block.
+  function payload(result) {
+    if (!result) return {};
+    if (result.isError) {
+      const text = (result.content || []).find((c) => c.type === "text");
+      throw new Error(text ? text.text : "the tool failed");
+    }
+    if (result.structuredContent) return result.structuredContent;
+    for (const block of result.content || []) {
+      if (block.type !== "text") continue;
+      try { return JSON.parse(block.text); } catch { /* not JSON */ }
+    }
+    return {};
+  }
+
+  async function show(info, mimeType, data) {
+    paint.width = info.width; paint.height = info.height;
+    picture.src = "data:" + mimeType + ";base64," + data;
+    await picture.decode();
+    stage.hidden = false; bar.hidden = false;
+    say("Paint over the area to change, then press Done.");
+  }
+
+  // The picture comes with the tool result. A chat program that drops it there
+  // leaves the page to ask for it.
+  async function open(id, sent) {
+    if (loaded || !id) return;
+    loaded = true;
+    generationId = id;
+    try {
+      if (sent && sent.data) return await show(sent, sent.mimeType, sent.data);
+      const result = await request("tools/call",
+        { name: "canvas_image", arguments: { generation_id: id } });
+      const info = payload(result);
+      const image = (result.content || []).find((c) => c.type === "image");
+      if (!image) throw new Error(info.error || "no image came back");
+      await show(info, image.mimeType, image.data);
+    } catch (err) {
+      loaded = false;
+      say("Could not load the image: " + err.message, true);
+    }
+  }
+
+  handlers["ui/notifications/tool-result"] = (params) => {
+    const sent = (params._meta || {})["easel/canvas"];
+    try { open((sent && sent.generation_id) || payload(params).generation_id, sent); }
+    catch (err) { say(err.message, true); }
+  };
+
+  // ---- Painting ----
+  function point(event) {
+    const box = paint.getBoundingClientRect();
+    return { x: (event.clientX - box.left) * paint.width / box.width,
+             y: (event.clientY - box.top) * paint.height / box.height };
+  }
+  function stroke(from, to) {
+    ctx.globalCompositeOperation = erasing ? "destination-out" : "source-over";
+    ctx.strokeStyle = "#ff2d55"; ctx.fillStyle = "#ff2d55";
+    ctx.lineWidth = Number($("size").value); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+  }
+  paint.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    paint.setPointerCapture(event.pointerId);
+    drawing = true; last = point(event); stroke(last, last);
+    current = { size: Number($("size").value), erase: erasing, points: [last] };
+    strokes.push(current);
+  });
+  paint.addEventListener("pointermove", (event) => {
+    if (!drawing) return;
+    event.preventDefault();
+    const now = point(event); stroke(last, now); last = now;
+    // Keep a point only when the brush has moved a fair part of its width.
+    const kept = current.points[current.points.length - 1];
+    if (Math.hypot(now.x - kept.x, now.y - kept.y) >= Math.max(4, current.size / 4)) current.points.push(now);
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+    paint.addEventListener(type, () => {
+      if (drawing && current && last !== current.points[current.points.length - 1]) current.points.push(last);
+      drawing = false;
+    });
+  }
+  function tool(erase) {
+    erasing = erase;
+    $("brush").setAttribute("aria-pressed", String(!erase));
+    $("eraser").setAttribute("aria-pressed", String(erase));
+  }
+  $("brush").addEventListener("click", () => tool(false));
+  $("eraser").addEventListener("click", () => tool(true));
+  $("clear").addEventListener("click", () => {
+    ctx.clearRect(0, 0, paint.width, paint.height); strokes = [];
+  });
+  const written = () => strokes.map((s) => s.size + (s.erase ? "e" : "") + ":"
+    + s.points.map((p) => Math.round(p.x) + "," + Math.round(p.y)).join(" ")).join(";");
+
+  $("done").addEventListener("click", async () => {
+    if (!strokes.length) { say("Paint an area first."); return; }
+    $("done").disabled = true;
+    say("Saving…");
+    try {
+      const result = await request("tools/call", { name: "save_mask", arguments: {
+        generation_id: generationId, strokes: written() } });
+      const info = payload(result);
+      if (info.error) throw new Error(info.error);
+      say("Area saved (" + info.painted_percent + "% of the image). "
+          + "Now say in the chat what to put there.");
+    } catch (err) {
+      say("Could not save the area: " + err.message, true);
+    }
+    $("done").disabled = false;
+  });
+
+  // ---- Start: the handshake, then keep the frame as tall as the page. ----
+  new ResizeObserver(() => {
+    notify("ui/notifications/size-changed", {
+      width: Math.ceil(document.documentElement.scrollWidth),
+      height: Math.ceil(document.documentElement.scrollHeight) });
+  }).observe(document.body);
+
+  request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "easel mask canvas", version: "0.1.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+  }).then(() => notify("ui/notifications/initialized"))
+    .catch((err) => say("This chat program did not answer: " + err.message, true));
+})();
+</script>
+</body>
+</html>

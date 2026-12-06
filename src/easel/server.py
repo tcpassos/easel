@@ -8,6 +8,7 @@ stdout belongs to the MCP protocol, so logging goes to stderr.
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -17,11 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
+from mcp.types import CallToolResult, TextContent
 
-from easel import choices, connection, images, sources
+from easel import canvas, choices, connection, images, sources
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import generate as gen_mod
+from easel.render import inpaint as inpaint_mod
 from easel.render import library, pnginfo
 from easel.render.client import ComfyClient, ComfyError, ComfyUnauthorized
 from easel.render.generate import Generation, RenderInputError
@@ -954,6 +957,124 @@ async def connect(url: str | None = None) -> str:
         report["next"] = ("The address is saved. If the machine is still starting, call "
                           "check_environment again in a minute.")
     return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+# ----- Mask canvas (proof of concept) -----------------------------------------
+# `mark_area` opens a page inside the conversation where the user paints the area
+# to change. The page calls `canvas_image` and `save_mask` itself; a chat program
+# that follows MCP Apps keeps those two away from the language model.
+
+@mcp.resource(canvas.RESOURCE_URI, name="mask-canvas", title="Mark an area",
+              description="A page to paint the area of an image to change.",
+              mime_type=canvas.RESOURCE_MIME)
+def mask_canvas() -> str:
+    return canvas.page()
+
+
+def _done_generation(generation_id: str) -> Generation:
+    gen = gen_mod.load_generation(settings().generations_dir, canvas.safe_id(generation_id))
+    if gen is None:
+        raise canvas.MaskError(f"no generation '{generation_id}'")
+    if gen.status != "done" or not gen.images:
+        raise canvas.MaskError(f"generation '{generation_id}' has no image yet")
+    return gen
+
+
+@mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
+                "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
+def mark_area(generation_id: str) -> CallToolResult:
+    """Let the user paint the area of an earlier image that should change. Shows the
+    image in the chat with a brush. Call it when the user wants to change only part of
+    an image; then wait for them to say what goes there. The painted area is stored
+    with the generation."""
+    try:
+        gen = _done_generation(generation_id)
+        data, width, height = canvas.canvas_jpeg(gen.images[0])
+    except (canvas.MaskError, OSError) as exc:
+        return CallToolResult(is_error=True, content=[TextContent(
+            type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
+    text = json.dumps({
+        "status": "waiting", "generation_id": gen.id,
+        "next": "The image is on screen with a brush. Ask the user to paint the area "
+                "and then say what to put there. When they have, call `inpaint` with "
+                "this generation_id.",
+    })
+    # The picture rides in `_meta`: the page reads it there, and a chat program does
+    # not hand `_meta` to the language model.
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        meta={canvas.META_KEY: {"generation_id": gen.id, "width": width, "height": height,
+                                "mimeType": "image/jpeg",
+                                "data": base64.b64encode(data).decode()}})
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
+def canvas_image(generation_id: str) -> list[Any]:
+    """For the mask canvas page, not for the assistant: the image to paint over."""
+    try:
+        gen = _done_generation(generation_id)
+        data, width, height = canvas.canvas_jpeg(gen.images[0])
+    except (canvas.MaskError, OSError) as exc:
+        return [json.dumps({"error": str(exc)})]
+    return [json.dumps({"generation_id": gen.id, "width": width, "height": height}),
+            Image(data=data, format="jpeg")]
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
+def save_mask(generation_id: str, strokes: str) -> str:
+    """For the mask canvas page, not for the assistant: store the painted area.
+    `strokes` is what the user drew, as `size:x,y x,y;...` in canvas pixels."""
+    try:
+        gen = _done_generation(generation_id)
+        stored = canvas.save_mask(settings().data_dir, gen.id, gen.images[0], strokes)
+    except (canvas.MaskError, OSError) as exc:
+        return json.dumps({"error": str(exc)})
+    stored.pop("mask_path")
+    return json.dumps({"generation_id": gen.id, **stored})
+
+
+@mcp.tool(structured_output=False)
+async def inpaint(generation_id: str, prompt: str, negative_prompt: str | None = None,
+                  seed: int | None = None, denoise: float = 1.0) -> list[Any]:
+    """Repaint the area the user marked on an earlier image (see `mark_area`), leaving
+    the rest as it is. Uses the model that made the image.
+
+    Args:
+        generation_id: The image that was marked.
+        prompt: A full prompt for the image as it should be after the change, written
+            the way `get_guide` says: the whole scene, with the marked area described
+            as it should now look.
+        negative_prompt: As for `render`.
+        seed: Omit for a fresh random seed.
+        denoise: 1.0 replaces the area entirely. Lower (0.5 to 0.8) keeps some of what
+            is there, for a small correction.
+
+    Returns the same as `render`: a new generation with its own id.
+    """
+    cfg = settings()
+    try:
+        source = _done_generation(generation_id)
+        mask_file = canvas.mask_path(cfg.data_dir, source.id)
+        if not mask_file.is_file():
+            raise canvas.MaskError("no area is marked on this image yet: call mark_area "
+                                   "and wait for the user to paint it")
+        pkg, _ = await active_package(source.params, package=source.model)
+        client = _client()
+        name = await client.upload_image(
+            f"easel-{source.id}.png", canvas.masked_image(source.images[0], mask_file))
+        params = {k: v for k, v in source.params.items() if k in pkg.operation("generate").params
+                  or k in {e.param for e in pkg.library.values()}}
+        gen = await gen_mod.start(
+            client, pkg, cfg.generations_dir, prompt=prompt, negative_prompt=negative_prompt,
+            seed=seed, params=params or None, scene=source.scene,
+            operation=inpaint_mod.OPERATION, dimensions=(source.width, source.height),
+            edit=lambda graph: inpaint_mod.edit_graph(graph, name, denoise))
+        _identify_files(pkg, gen.params)
+        gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+                                   timeout=cfg.render_wait, **_tagging(pkg))
+    except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
+        return _fail(exc)
+    return _report(gen)
 
 
 def main() -> None:
