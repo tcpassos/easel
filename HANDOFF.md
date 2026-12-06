@@ -1,6 +1,6 @@
 # easel — passagem de bastão
 
-Estado em 2 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
+Estado em 6 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -36,7 +36,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.2` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.5` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -45,16 +45,17 @@ a fonte das regras de pose e de roupa.
 ### Estrutura do easel
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.1)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.5)
 .mcp.json                                      registra o easel e o mcp-danbooru para o plugin
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
+models/krea2/                                  o mesmo, mais comfyforge.turbo_nvfp4.json (a outra variante)
 models/index.json                              catálogo dos pacotes, gerado por `python -m easel.catalog`
 src/easel/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py
-tests/                                         109 testes
+tests/                                         152 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -69,8 +70,12 @@ data/                                          ignorado pelo git (imagens, datas
 | `list_library` | Lista o que o ComfyUI tem instalado (modelos, LoRAs) |
 | `install_file` | Baixa um `.safetensors` por link (Hugging Face ou Civitai), depois de conferir que é da família do modelo do pacote |
 | `use_file` | Troca o modelo ou o LoRA usado nos próximos renders |
-| `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Aceita `wait_seconds` |
+| `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Qual variante está em uso? Aceita `wait_seconds` |
 | `connect` | Troca o ComfyUI em uso, sem reiniciar o servidor |
+
+`get_guide`, `render`, `check_environment`, `list_library`, `install_file` e `use_file`
+aceitam `package`, o nome do pacote. Só é preciso quando o ComfyUI tem arquivos de mais
+de um pacote (passo 24).
 
 ### Variáveis de ambiente
 
@@ -125,18 +130,19 @@ As imagens geradas pelo plugin instalado ficam em
 - **Pods do Runpod**: nenhum em aberto. O pod `gpuhtoqr5e6hcw` (`easel-anima`) e o pod
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
-  `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy + Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.2`, portas 8080 e 8188, `EASEL_REF=v0.3.1`).
-  O README e o ícone de um template só mudam pelo console do Runpod; o texto do
-  template do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`.
+  `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
+  imagem `tcpassos/comfyui-cloud-chat:0.3.6`, portas 8080 e 8188, `EASEL_REF=v0.3.5`,
+  `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
+  do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
+  pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
 - **Docker Hub**: `tcpassos/comfyui-cloud` (`latest`, `cu130` e `bake-v1` com ComfyUI
-  v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.2`. As versões
+  v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.6`. As versões
   do chat até 0.3.1 foram publicadas como `tcpassos/easel-stack`, que também guarda as
   tags de teste `0.3.2-rc1` a `rc4`.
-- **Configs publicadas no comfyforge.app** (expiram em 30 de dezembro de 2026):
-  `https://api.comfyforge.app/c/tWL-OZ.json` e `https://api.comfyforge.app/c/hI4KeM.json`.
-  Ambas instalam só os três arquivos do Anima-Turbo.
-- **Saldo do Runpod**: pré-pago, havia cerca de US$ 12 no início dos testes.
+- **Configs publicadas no comfyforge.app**: `https://api.comfyforge.app/c/hKaefp.json` e
+  `https://api.comfyforge.app/c/yT9CE0.json` (Anima + Krea 2 nvfp4, expiram em 5 de
+  janeiro de 2027); `tWL-OZ` e `hI4KeM` (só o Anima, expiram em 30 de dezembro de 2026).
+- **Saldo do Runpod**: pré-pago, cerca de US$ 12 em 6 de dezembro.
 
 ## 5. O que foi feito, em ordem
 
@@ -219,6 +225,41 @@ As imagens geradas pelo plugin instalado ficam em
     em HTTP na porta 8767, e o nível da conta só vale com `CIVITAI_ACCOUNT_LEVEL=true`.
     As correções ainda não foram propostas ao Civitai; se forem aceitas, o fork some.
 
+23. **Pacote do Krea 2 e variantes** (easel 0.3.5). `models/krea2/` é o segundo pacote:
+    prompt em linguagem comum, texto na imagem, LoRAs de estilo. Um pacote pode nomear
+    mais de um arquivo do seu modelo em `variants:` no `model.yaml`; cada variante leva
+    o nome do sufixo do arquivo (`turbo_fp8_scaled`, `turbo_nvfp4`) e guarda só o que
+    difere: params, requisitos e a lista de downloads. A variante em uso é, nesta
+    ordem: o arquivo que o render ou o `use_file` nomeia, a primeira cujo arquivo o
+    ComfyUI lista, a primeira declarada. O `models/index.json` publica as variantes.
+    Medido numa RTX A6000: 13,9 a 15,3 GB de VRAM por render com o fp8.
+
+24. **O modelo de imagem vem do que o ComfyUI tem; `EASEL_MODEL` não existe mais.** O
+    easel carrega todos os pacotes e considera disponível aquele de que o ComfyUI lista
+    algum arquivo. Com um só disponível, nada muda para quem chama. Com vários, o
+    `get_guide` devolve a lista e o `render` recusa sem `package`: o LLM escolhe pelo
+    pedido (regra na skill `generate-image`). Na imagem do chat (0.3.6) há uma entrada
+    só no Open WebUI, com prompts iniciais genéricos. Código em `server.py`
+    (`available`, `resolve`, `PackageChoice`); teste de ponta a ponta em
+    `tests/test_packages_stdio.py`.
+
+25. **comfyforge: vários pacotes e variantes no cartão do chat.** O cartão marca um ou
+    mais pacotes, e um pacote com variantes pergunta qual arquivo instalar, pelo nome do
+    arquivo. Os arquivos entram nas listas como a união dos pacotes marcados, com
+    identidade por pasta e nome de arquivo (`web/src/lib/chatFiles.ts`, testes em
+    `tests/chatFiles.test.ts`). A VRAM estimada é a do LLM mais a do maior modelo. Não
+    existe config "combinado" escrito à mão: quem junta é o comfyforge.
+
+26. **Testes em pod de 5 e 6 de dezembro** (RTX A6000, imagem 0.3.6):
+    - Krea 2 nvfp4 sozinho, com easel `main`: detectado sem variável, render pelo chat.
+    - O template público como está (Anima, `v0.3.5`): idem.
+    - Anima e Krea 2 juntos, com config publicado pelo comfyforge: pedido de anime foi
+      para o Anima e pedido de foto para o Krea 2; "use o Krea 2" foi respeitado; "três
+      estilos" usou os dois; pedido vago ("faça um gato") gerou perguntas, sem render.
+    - Sem `--disable-smart-memory`: mesma sequência de 10 renders alternando os modelos
+      levou 109 a 112 s contra 104 s com a flag, e o ComfyUI segurou 5 a 11 GB de VRAM a
+      mais. A flag fica. Não foi testado vídeo, que é o motivo original dela.
+
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 
@@ -233,7 +274,16 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   baixo do chat num pod e, sozinha, carregando 12 nós customizados numa máquina local.
   Não rodou sozinha num pod, e o Sage (que só esse template instala) não foi exercitado
   com ela.
-- **README e ícone do template do chat no Runpod**, que só mudam pelo console.
+- **Ícone do template do chat no Runpod**, que só muda pelo console.
+- **Tamanho `large` (2048x2048) no Krea 2.** O guia diz que o turbo vai até 2048 de
+  lado, mas o pacote só oferece até 1792. Falta medir tempo e VRAM num pod antes de
+  acrescentar.
+- **Aviso da licença do Krea 2.** Está no README do easel, no `model.yaml` e nos READMEs
+  do chat. O chat e o cartão do comfyforge não mostram nada; para o cartão, o catálogo
+  precisaria de um campo de licença.
+- **Servidor do Civitai na porta 8767.** O `vendor/civitai-mcp-server.mjs` escuta em
+  todas as interfaces e não tem opção de endereço. Prender em 127.0.0.1 é uma mudança
+  no fork `tcpassos/civitai-mcp-server`. No Runpod a porta não é exposta.
 - **O repositório `tcpassos/easel-stack` no Docker Hub**: apagar as tags de teste e
   decidir se a página avisa da mudança de nome.
 - **Recusa de conteúdo com menores só no prompt.** No teste de 1º de dezembro o LLM
@@ -264,8 +314,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    sobrando. Confirmar com um pod novo antes de remover.
 8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
-   Anima-Turbo em CFG 1; só existe o pacote do Anima, então "outro modelo é outra pasta"
-   nunca foi posto à prova.
+   Anima-Turbo em CFG 1.
 
 ### Detalhes que economizam tempo
 

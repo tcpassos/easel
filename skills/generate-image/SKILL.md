@@ -39,6 +39,8 @@ never from memory of other models.
   axis, not just in wording: the moment (calm, tense, funny, aftermath), the framing
   (close portrait, full scene, unusual angle), the relationship between the characters,
   or the setting. If the user says to surprise them, pick one yourself and continue.
+  When more than one image model is installed and the concepts would not all use the
+  same one, end each line with the model it would use.
 
 One round of questions at most. Never ask about tags, weights or technical settings.
 

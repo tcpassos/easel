@@ -126,9 +126,13 @@ The `model`, `steps` and `cfg` params go together. Whenever a render uses anothe
 
 | `model` | `steps` | `cfg` | Notes |
 |---|---|---|---|
-| `krea2_turbo_*.safetensors` (default: `krea2_turbo_fp8_scaled.safetensors`) | 8 | 1 | Fast. Sizes from 1024 to 2048 pixels a side |
+| `krea2_turbo_*.safetensors` | 8 | 1 | Fast. Sizes from 1024 to 2048 pixels a side. `fp8_scaled` and `nvfp4` are the same model stored two ways: use the one that is installed |
 | `krea2_raw_*.safetensors` | 52 | 3.5 | The undistilled model, slow. Keep sizes at 1024 pixels a side or less: use `square` |
 | any other file (a fine-tune) | 8 | 1 | When its name or page says turbo or few-step. Otherwise 52 and 3.5. Values its page gives win |
+
+A render that passes no `model` uses the turbo file ComfyUI has: `krea2_turbo_fp8_scaled.safetensors`
+when it is there, else `krea2_turbo_nvfp4.safetensors`. `check_environment` names the
+one in use. Tell the user that file's name, not "the default".
 
 Leave `sampler` and `scheduler` at their defaults unless the page of the model in use
 asks for others; pass only names ComfyUI lists.
