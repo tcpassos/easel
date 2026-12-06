@@ -15,7 +15,7 @@ import io
 import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 RESOURCE_URI = "ui://easel/mask"
 RESOURCE_MIME = "text/html;profile=mcp-app"
@@ -26,6 +26,11 @@ META_KEY = "easel/canvas"
 CANVAS_MAX_SIDE = 1024
 #: Longest stroke list the page may send. A scribble is a few hundred characters.
 STROKES_MAX_CHARS = 20_000
+#: How far the mask is grown and how much its edge is blurred, in pixels of a 896 px
+#: wide image, before ComfyUI gets it. Tried on a pod: with these and differential
+#: diffusion the seam around a repainted area is gone.
+SOFT_GROW = 16
+SOFT_BLUR = 16
 #: A mask pixel at or above this is repainted.
 THRESHOLD = 128
 
@@ -126,12 +131,23 @@ def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str)
             "painted_percent": round(100 * painted / (size[0] * size[1]), 1)}
 
 
-def masked_image(image_path: str, mask_file: Path) -> bytes:
+def soft_mask(mask: Image.Image) -> Image.Image:
+    """The mask grown a little and blurred at the edge, so the repainted area fades
+    into the picture instead of ending on a line. Measured for a ~900 px image and
+    scaled with the image."""
+    scale = min(mask.size) / 896
+    grow, blur = round(SOFT_GROW * scale), SOFT_BLUR * scale
+    grown = mask.filter(ImageFilter.MaxFilter(grow * 2 + 1)) if grow else mask
+    return grown.filter(ImageFilter.GaussianBlur(blur))
+
+
+def masked_image(image_path: str, mask_file: Path, *, soft: bool = True) -> bytes:
     """Image and mask as one PNG for ComfyUI's `LoadImage`: that node reads the mask
     from the alpha channel, where a transparent pixel is one to repaint."""
     with Image.open(image_path) as img, Image.open(mask_file) as mask:
         rgba = img.convert("RGBA")
-        alpha = mask.convert("L").resize(rgba.size).point(lambda v: 255 - v)
+        grey = mask.convert("L").resize(rgba.size)
+        alpha = (soft_mask(grey) if soft else grey).point(lambda v: 255 - v)
         rgba.putalpha(alpha)
         buffer = io.BytesIO()
         rgba.save(buffer, format="PNG")

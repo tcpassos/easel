@@ -69,6 +69,11 @@ def test_comfyui_gets_the_painted_area_as_transparent(tmp_path):
         assert rgba.mode == "RGBA" and rgba.size == (896, 1152)
         assert rgba.getpixel((448, 576))[3] == 0         # LoadImage repaints alpha 0
         assert rgba.getpixel((10, 10)) == (40, 90, 160, 255)
+        # The edge fades: just outside the painted stroke is partly repainted.
+        assert 0 < rgba.getpixel((448, 576 + 60))[3] < 255
+    hard = canvas.masked_image(picture, canvas.mask_path(tmp_path, "gen1"), soft=False)
+    with Image.open(io.BytesIO(hard)) as rgba:
+        assert rgba.getpixel((448, 576 + 60))[3] == 255
 
 
 def test_the_page_makes_no_outside_request():
@@ -90,6 +95,7 @@ def test_inpaint_rewires_the_generate_workflow():
         sampler = by_type["KSampler"]["inputs"]
         assert sampler["denoise"] == 0.8
         assert graph[sampler["latent_image"][0]]["class_type"] == "SetLatentNoiseMask"
+        assert graph[sampler["model"][0]]["class_type"] == "DifferentialDiffusion"
         assert by_type["LoadImage"]["inputs"]["image"] == "easel-x.png"
         assert by_type["VAEEncode"]["inputs"]["vae"] == by_type["VAEDecode"]["inputs"]["vae"]
         assert graph[by_type["SaveImage"]["inputs"]["images"][0]]["class_type"] == "ImageCompositeMasked"

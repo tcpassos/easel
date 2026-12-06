@@ -4,7 +4,9 @@ There is no inpaint workflow in the model packages yet: this turns a package's
 `generate` graph into one, with ComfyUI core nodes only. The image (with the mask in
 its alpha channel) replaces the empty latent, the sampler is told to change only the
 masked part, and the result is pasted over the original so that nothing outside the
-mask moves, not even by the small amount a trip through the VAE costs.
+mask moves, not even by the small amount a trip through the VAE costs. The mask comes
+with a soft edge (see `canvas.soft_mask`); `DifferentialDiffusion` makes the sampler
+follow that edge gradually, which is what removes the seam.
 """
 from __future__ import annotations
 
@@ -29,11 +31,14 @@ def edit_graph(graph: dict, image_name: str, denoise: float) -> None:
     sampler, decode, save = (_only(graph, name) for name in ("KSampler", "VAEDecode", "SaveImage"))
     vae = graph[decode]["inputs"]["vae"]
     ids = iter(str(n) for n in range(max(int(k) for k in graph if k.isdigit()) + 1, 10**9))
-    load, encode, masked, paste = (next(ids) for _ in range(4))
+    load, encode, masked, paste, gradual = (next(ids) for _ in range(5))
     graph[load] = {"class_type": "LoadImage", "inputs": {"image": image_name}}
     graph[encode] = {"class_type": "VAEEncode", "inputs": {"pixels": [load, 0], "vae": vae}}
     graph[masked] = {"class_type": "SetLatentNoiseMask",
                      "inputs": {"samples": [encode, 0], "mask": [load, 1]}}
+    graph[gradual] = {"class_type": "DifferentialDiffusion",
+                      "inputs": {"model": graph[sampler]["inputs"]["model"]}}
+    graph[sampler]["inputs"]["model"] = [gradual, 0]
     graph[sampler]["inputs"]["latent_image"] = [masked, 0]
     graph[sampler]["inputs"]["denoise"] = float(denoise)
     graph[paste] = {"class_type": "ImageCompositeMasked",
