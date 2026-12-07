@@ -694,7 +694,8 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
              "full prompt for the new image. Omit `size` to keep that image's proportions."]
     for kind, control in pkg.controls.items():
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
-                     f"Strength defaults to {control.strength:g}; lower follows it less.")
+                     f"Strength defaults to {control.strength:g}; 1 follows every line, 0.3 only "
+                     "the rough pose.")
     if len(pkg.controls) > 1:
         lines.append(f"Name one with `kind`; `{next(iter(pkg.controls))}` is used otherwise.")
     return lines

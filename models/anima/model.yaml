@@ -100,7 +100,10 @@ controls:
     # and grayscale pictures. Canny turns the earlier image into white lines on black.
     folder: model_patches
     file: anima-lllite-any-test-like-v2.safetensors
-    strength: 1.0
+    # Measured on a pod from 0.3 to 1.5: 0.5 keeps the pose and the composition and
+    # lets the prompt change who is in it; from 0.7 up the hair and the ears of the
+    # earlier image come along whatever the prompt says.
+    strength: 0.5
     nodes:
       edges:
         class_type: Canny

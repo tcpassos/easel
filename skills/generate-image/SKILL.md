@@ -196,8 +196,9 @@ the operations `get_guide` lists for the model:
   composition and change everything else":** that is a new image that follows the old
   one, not an edit. When `get_guide` has "Following an earlier image", call `render`
   with a full new prompt and `control: {"generation_id": ...}`. It keeps the outlines,
-  so describe a scene that fits them. If the result follows the old image too closely,
-  lower `strength` (0.6, say).
+  so describe a scene that fits them. If the result keeps things the prompt changed
+  (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
+  to 1.
 - If the model has no such operation, or `mark_area` reports that the chat cannot
   show it, say so and offer a new render instead.
 

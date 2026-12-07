@@ -64,7 +64,7 @@ def test_a_bad_control_is_refused(value, message):
 def test_the_first_kind_and_its_strength_are_the_defaults():
     kinds = load_package(MODELS / "anima").controls
     assert control.parse({"generation_id": "x"}, kinds) == {
-        "kind": "lines", "generation_id": "x", "strength": 1.0}
+        "kind": "lines", "generation_id": "x", "strength": 0.5}
 
 
 def _copy(tmp_path, change) -> Path:
@@ -105,7 +105,7 @@ async def test_render_follows_an_image_and_records_it(world, monkeypatch):  # no
     result = await server.render("1boy, armor", control={"generation_id": source.id})
     summary = _summary(result)
     assert summary["status"] == "done"
-    assert summary["control"] == {"kind": "lines", "generation_id": source.id, "strength": 1.0}
+    assert summary["control"] == {"kind": "lines", "generation_id": source.id, "strength": 0.5}
     assert summary["size"] == "portrait" and "source_generation_id" not in summary
     assert fake.uploaded[0].size == (896, 1152)
     nodes = _by_type(fake.submitted[0])

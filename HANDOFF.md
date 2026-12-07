@@ -301,8 +301,7 @@ As imagens geradas pelo plugin instalado ficam em
       com o LLM do pod. Em teste, gerou bem, mas não entregou inpaint nem upscale com
       o LLM local.
 
-28. **Seguir uma imagem pronta (ControlNet), passo 1** (mesmo ramo; **escrito e com
-    testes, ainda não rodado num ComfyUI de verdade**).
+28. **Seguir uma imagem pronta (ControlNet), passo 1** (mesmo ramo, ainda sem merge nem tag).
     - O pacote declara `controls`. Cada um tem o arquivo (`folder`, `file`), a força
       padrão e um pedaço de workflow (`nodes`) que o easel põe no fio do modelo só no
       render que pede (`src/easel/render/control.py`). Em `nodes`, `$model`, `$image`,
@@ -320,9 +319,14 @@ As imagens geradas pelo plugin instalado ficam em
       `scribble-1` do mesmo repositório são da geração Preview3 e não foram usados: o
       `any-test-like-v2` é o treinado para o Anima-Base v1.0 e aceita linhas, rabisco
       e tons de cinza. Mesma licença não comercial do Anima.
-    - **A medir em pod:** se a saída do Canny (linhas brancas em fundo preto) serve a
-      esse peso, a força padrão (1,0, sem medição) e o efeito com o Anima-Turbo em 10
-      passos. Krea 2 não tem controle declarado (o único que existe pede custom node).
+    - **Medido em pod** (RTX A6000, 7 de dezembro, Anima-Turbo em 10 passos, chamando
+      `render` direto): a saída do Canny serve ao peso, e o render com controle leva
+      4,5 s contra 4,2 s sem. De 0,3 a 1,5: 0,3 guarda só a pose geral; 0,5 guarda pose
+      e composição e deixa o prompt trocar o personagem (ficou o padrão); de 0,7 para
+      cima o cabelo e as orelhas da imagem seguida vêm junto, mesmo contra o prompt.
+      Com `size` de outra proporção, a imagem seguida é recortada pelo centro.
+    - **Não testado:** pelo chat com o LLM local, e junto com LoRA num ComfyUI de
+      verdade. Krea 2 não tem controle declarado (o único que existe pede custom node).
     - Próximos passos pensados, não aprovados: rabisco desenhado no chat; profundidade
       e pose (pedem `comfyui_controlnet_aux`); profundidade no Krea 2.
 
