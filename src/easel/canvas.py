@@ -131,14 +131,25 @@ def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str)
             "painted_percent": round(100 * painted / (size[0] * size[1]), 1)}
 
 
+#: `soft_mask` works on a copy this small on its short side: growing a mask costs
+#: time with the area, and a blurred edge loses nothing by being made small.
+SOFT_WORK_SIDE = 448
+
+
 def soft_mask(mask: Image.Image) -> Image.Image:
     """The mask grown a little and blurred at the edge, so the repainted area fades
-    into the picture instead of ending on a line. Measured for a ~900 px image and
-    scaled with the image."""
-    scale = min(mask.size) / 896
+    into the picture instead of ending on a line. The amounts were measured on a
+    ~900 px image and go with the image's size."""
+    work = mask
+    if min(mask.size) > SOFT_WORK_SIDE:
+        factor = SOFT_WORK_SIDE / min(mask.size)
+        work = mask.resize((round(mask.width * factor), round(mask.height * factor)),
+                           Image.Resampling.BILINEAR)
+    scale = min(work.size) / 896
     grow, blur = round(SOFT_GROW * scale), SOFT_BLUR * scale
-    grown = mask.filter(ImageFilter.MaxFilter(grow * 2 + 1)) if grow else mask
-    return grown.filter(ImageFilter.GaussianBlur(blur))
+    grown = work.filter(ImageFilter.MaxFilter(grow * 2 + 1)) if grow else work
+    soft = grown.filter(ImageFilter.GaussianBlur(blur))
+    return soft if soft.size == mask.size else soft.resize(mask.size, Image.Resampling.BICUBIC)
 
 
 def masked_image(image_path: str, mask_file: Path, *, soft: bool = True) -> bytes:

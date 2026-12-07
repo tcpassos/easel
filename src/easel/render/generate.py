@@ -58,6 +58,11 @@ class Generation(BaseModel):
     #: Text written into the image's `parameters` chunk, naming the Civitai resources
     #: the render used. None when none of its files is a known Civitai version.
     parameters: str | None = None
+    #: For an operation on an earlier image: that image's generation, how much of it
+    #: the sampler redid, and (inpaint) a copy of the mask that was used.
+    source_id: str | None = None
+    strength: float | None = None
+    mask: str | None = None
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 
@@ -209,18 +214,22 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
                 size: str | None = None, params: dict[str, Any] | None = None,
                 scene: str | None = None, operation: str = OPERATION,
                 edit: Callable[[dict], None] | None = None,
-                dimensions: tuple[int, int] | None = None) -> Generation:
+                record: dict[str, Any] | None = None) -> Generation:
     """Submit a generation to ComfyUI and persist it as "running".
 
     `edit` changes the filled graph before it is sent, for an operation built on the
-    `generate` workflow; `dimensions` is then the size of the image it works on."""
+    `generate` workflow (see `render.edit`); `record` then holds what the generation
+    stores in place of the workflow's own values: `size`, `width`, `height`,
+    `source_id`, `strength`."""
     used_seed = random_seed() if seed is None else int(seed)
     graph, resolved = build_graph(pkg, prompt=prompt, negative_prompt=negative_prompt,
                                   seed=used_seed, size=size, params=params)
     if edit is not None:
         edit(graph)
-    if dimensions is not None:
-        resolved = {**resolved, "size": "source", "width": dimensions[0], "height": dimensions[1]}
+    record = dict(record or {})
+    resolved = {**resolved, **{key: record.pop(key) for key in ("size", "width", "height")
+                               if key in record}}
+    # The UI workflow describes the graph as the package ships it, not an edited one.
     ui_workflow = pkg.ui_workflows.get(OPERATION) if edit is None else None
     prompt_id = await client.submit(
         graph, extra_pnginfo={"workflow": ui_workflow} if ui_workflow else None)
@@ -231,7 +240,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
         scene=(scene or "").strip() or None,
         seed=used_seed, size=resolved["size"], width=resolved["width"],
         height=resolved["height"], params=resolved["params"],
-        sampler=pnginfo.sampler_of(graph))
+        sampler=pnginfo.sampler_of(graph), **record)
     save_generation(generations_dir, gen)
     return gen
 

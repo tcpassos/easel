@@ -82,27 +82,16 @@ def test_the_page_makes_no_outside_request():
     assert "ui/initialize" in page and "save_mask" in page
 
 
-def test_inpaint_rewires_the_generate_workflow():
-    import json
-    from pathlib import Path
+def test_a_large_mask_is_softened_quickly():
+    import time
 
-    from easel.render import inpaint
+    from PIL import Image, ImageDraw
 
-    for model in ("anima", "krea2"):
-        graph = json.loads((Path(__file__).parents[1] / "models" / model / "generate.json").read_text())
-        inpaint.edit_graph(graph, "easel-x.png", 0.8)
-        by_type = {node["class_type"]: node for node in graph.values()}
-        sampler = by_type["KSampler"]["inputs"]
-        assert sampler["denoise"] == 0.8
-        assert graph[sampler["latent_image"][0]]["class_type"] == "SetLatentNoiseMask"
-        assert graph[sampler["model"][0]]["class_type"] == "DifferentialDiffusion"
-        assert by_type["LoadImage"]["inputs"]["image"] == "easel-x.png"
-        assert by_type["VAEEncode"]["inputs"]["vae"] == by_type["VAEDecode"]["inputs"]["vae"]
-        assert graph[by_type["SaveImage"]["inputs"]["images"][0]]["class_type"] == "ImageCompositeMasked"
-
-
-def test_inpaint_refuses_a_denoise_out_of_range():
-    from easel.render import inpaint
-
-    with pytest.raises(ValueError):
-        inpaint.edit_graph({}, "x.png", 0)
+    mask = Image.new("L", (2048, 2048), 0)
+    ImageDraw.Draw(mask).ellipse((600, 600, 1200, 1200), fill=255)
+    started = time.perf_counter()
+    soft = canvas.soft_mask(mask)
+    assert time.perf_counter() - started < 2.0
+    assert soft.size == mask.size
+    assert soft.getpixel((900, 900)) == 255 and soft.getpixel((100, 100)) == 0
+    assert 0 < soft.getpixel((570, 900)) < 255      # just outside the painted edge

@@ -13,7 +13,7 @@ Tem dois usos. Como **plugin do Claude Code**, e como o motor do **chat que dese
 da imagem `tcpassos/comfyui-cloud-chat` (seção 6), onde um LLM local o chama por HTTP.
 As partes:
 
-- um **servidor MCP** em Python (stdio ou HTTP), com nove ferramentas;
+- um **servidor MCP** em Python (stdio ou HTTP), com onze ferramentas para o agente;
 - duas **skills**: `generate-image` (do pedido à imagem) e `setup-environment`
   (preparar e desligar o ComfyUI, local ou num pod do Runpod).
 
@@ -30,7 +30,10 @@ a fonte das regras de pose e de roupa.
 - Outro modelo de imagem é outra pasta em `models/`. As tags do Danbooru ficam num
   servidor à parte, o `mcp-danbooru-characters`, registrado pelo plugin ao lado do
   easel. Nenhuma ferramenta do easel tem nome de modelo nem conhece tags.
-- Inpainting, ControlNet e upscale ficam para plugins de terceiros.
+- Editar uma imagem pronta é do easel, e não de plugins de terceiros (decisão revista
+  em dezembro de 2026, ver passo 27): `inpaint`, `redraw` e `upscale` são operações que
+  o pacote do modelo declara, todas pela ferramenta `edit`. ControlNet vem depois, como
+  um eixo à parte (igual aos LoRAs), e não como operação.
 
 ## 2. Onde está cada coisa
 
@@ -54,24 +57,31 @@ models/krea2/                                  o mesmo, mais comfyforge.turbo_nv
 models/index.json                              catálogo dos pacotes, gerado por `python -m easel.catalog`
 src/easel/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py
-src/easel/render/                              slots.py, client.py, generate.py, library.py
-tests/                                         152 testes
+src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
+src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
+tests/                                         191 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
-### As nove ferramentas
+### As onze ferramentas
 
 | Ferramenta | Para quê |
 |---|---|
 | `get_guide` | Ponto de partida: guia do modelo, tamanhos, parâmetros, tipos de tag |
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
+| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw` ou `upscale` |
+| `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
 | `list_library` | Lista o que o ComfyUI tem instalado (modelos, LoRAs) |
 | `install_file` | Baixa um `.safetensors` por link (Hugging Face ou Civitai), depois de conferir que é da família do modelo do pacote |
 | `use_file` | Troca o modelo ou o LoRA usado nos próximos renders |
 | `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Qual variante está em uso? Aceita `wait_seconds` |
 | `connect` | Troca o ComfyUI em uso, sem reiniciar o servidor |
+
+A página do pincel é um MCP App (`ui://easel/mask`, em `src/easel/ui/mask.html`) e
+tem duas ferramentas só dela, que o chat esconde do agente: `canvas_image` e
+`save_mask`.
 
 `get_guide`, `render`, `check_environment`, `list_library`, `install_file` e `use_file`
 aceitam `package`, o nome do pacote. Só é preciso quando o ComfyUI tem arquivos de mais
@@ -262,6 +272,26 @@ As imagens geradas pelo plugin instalado ficam em
     - Krea 2 nvfp4 em 2048x2048: 53 s por render contra 15 s em 1024x1024 e 21 s em
       1792x1024, cerca de 8,5 GB de VRAM além do LLM, composição coerente. Virou o
       tamanho `large` do pacote. O fp8 não foi medido nesse tamanho.
+
+27. **Editar uma imagem pronta** (ramo `mask-canvas-poc`, ainda sem merge nem tag).
+    - O pacote declara `inpaint`, `redraw` e `upscale` em `operations`, ao lado de
+      `generate`. Nenhuma tem workflow próprio: são montadas sobre o grafo de
+      `generate` com nós do núcleo do ComfyUI (`src/easel/render/edit.py`), nos pontos
+      que `anchors` aponta. O padrão de `anchors` serve a um workflow com um KSampler,
+      um VAEDecode e um SaveImage; a carga do pacote falha se não servir.
+    - Uma ferramenta, `edit(generation_id, operation, prompt?, seed?, strength?,
+      params?)`. A geração nova guarda `operation`, `source_id`, `strength` e, no
+      inpaint, uma cópia da máscara.
+    - A máscara é pintada no chat, numa página MCP App (`mark_area`). O Open WebUI
+      0.13.5 mostra a página sem plugin; ele pede uma confirmação ao salvar a área.
+      A página manda os traços como texto, e o easel desenha a máscara.
+    - Inpaint sem emenda: máscara com borda suave (crescer 16, desfocar 16 numa imagem
+      de 896 px) mais `DifferentialDiffusion`. Medido em pod, com Anima e Krea 2 nvfp4.
+    - **Não testado em pod:** `redraw` e `upscale` (as forças 0,6 e 0,35 são ponto de
+      partida, não medida), e um cliente local de verdade (Claude Desktop).
+    - Avaliado e deixado de fora: trocar o chat pelo painel do `artokun/comfyui-mcp`
+      com o LLM do pod. Em teste, gerou bem, mas não entregou inpaint nem upscale com
+      o LLM local.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS

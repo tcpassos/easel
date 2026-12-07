@@ -75,6 +75,18 @@ operations:
       wide: [1792, 1024]
       large: [2048, 2048]   # about 53 s on an RTX A6000, against 15 s for square
 
+  # Operations on an earlier image, built on the generate workflow above with ComfyUI
+  # core nodes (see src/easel/render/edit.py). `strength` is how much of the image the
+  # sampler redoes when the caller does not say.
+  inpaint:
+    strength: 1.0
+  redraw:
+    strength: 0.6
+  upscale:
+    strength: 0.35
+    scale: 1.5
+    max_side: 2048
+
 # Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
 # {name, strength} spliced onto the sampler only when a render passes one. The
 # whole folder is listed; nothing here names a file.

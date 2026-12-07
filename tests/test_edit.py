@@ -1,0 +1,223 @@
+"""Operations on an earlier image: the package declares them, `edit` builds them on
+the generate workflow and records what it did."""
+from __future__ import annotations
+
+import io
+import json
+import shutil
+from pathlib import Path
+
+import httpx
+import pytest
+from PIL import Image
+
+from easel import canvas, server
+from easel.modelpkg import PackageError, load_package
+from easel.render import edit
+from easel.render import generate as gen_mod
+from easel.render.client import ComfyClient
+
+MODELS = Path(__file__).parents[1] / "models"
+ONLY_PACKAGE = "anima"
+
+
+def _filled(model: str):
+    pkg = load_package(MODELS / model)
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    return pkg, graph, pkg.operation("generate").anchors
+
+
+@pytest.mark.parametrize("model", ["anima", "krea2"])
+def test_inpaint_changes_only_the_marked_area(model):
+    _, graph, anchors = _filled(model)
+    edit.apply(graph, anchors, "inpaint", "easel-x.png", 0.8)
+    by_type = {node["class_type"]: node for node in graph.values()}
+    sampler = by_type["KSampler"]["inputs"]
+    assert sampler["denoise"] == 0.8
+    assert graph[sampler["latent_image"][0]]["class_type"] == "SetLatentNoiseMask"
+    assert graph[sampler["model"][0]]["class_type"] == "DifferentialDiffusion"
+    assert by_type["LoadImage"]["inputs"]["image"] == "easel-x.png"
+    assert by_type["VAEEncode"]["inputs"]["vae"] == by_type["VAEDecode"]["inputs"]["vae"]
+    paste = graph[by_type["SaveImage"]["inputs"]["images"][0]]
+    assert paste["class_type"] == "ImageCompositeMasked"
+    assert graph[paste["inputs"]["source"][0]]["class_type"] == "VAEDecode"
+
+
+@pytest.mark.parametrize("model", ["anima", "krea2"])
+@pytest.mark.parametrize("kind", ["redraw", "upscale"])
+def test_redraw_and_upscale_start_from_the_image(model, kind):
+    _, graph, anchors = _filled(model)
+    edit.apply(graph, anchors, kind, "easel-x.png", 0.4)
+    by_type = {node["class_type"]: node for node in graph.values()}
+    sampler = by_type["KSampler"]["inputs"]
+    assert sampler["denoise"] == 0.4
+    assert graph[sampler["latent_image"][0]]["class_type"] == "VAEEncode"
+    assert graph[by_type["SaveImage"]["inputs"]["images"][0]]["class_type"] == "VAEDecode"
+    assert "DifferentialDiffusion" not in by_type and "SetLatentNoiseMask" not in by_type
+
+
+def test_a_lora_stays_under_the_inpaint_model_patch():
+    pkg = load_package(MODELS / "anima")
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
+                                   params={"loras": [{"name": "a.safetensors"}]})
+    edit.apply(graph, pkg.operation("generate").anchors, "inpaint", "x.png", 1.0)
+    by_type = {node["class_type"]: node for node in graph.values()}
+    gradual = graph[by_type["KSampler"]["inputs"]["model"][0]]
+    assert graph[gradual["inputs"]["model"][0]]["class_type"] == "LoraLoaderModelOnly"
+
+
+@pytest.mark.parametrize("strength", [0, -0.1, 1.01, True])
+def test_strength_out_of_range_is_refused(strength):
+    with pytest.raises(ValueError):
+        edit.check_strength(strength)
+
+
+def test_upscale_size_is_a_multiple_of_16_and_stops_at_the_limit():
+    assert edit.enlarged_size((896, 1152), 1.5, 2048) == (1344, 1728)
+    assert edit.enlarged_size((1024, 1792), 1.5, 2048) == (1168, 2048)
+    with pytest.raises(ValueError, match="stops at 2048"):
+        edit.enlarged_size((2048, 2048), 1.5, 2048)
+
+
+def _copy(tmp_path, change) -> Path:
+    root = tmp_path / "pkg"
+    shutil.copytree(MODELS / "anima", root)
+    change(root)
+    return root
+
+
+def test_an_unknown_operation_fails_at_load(tmp_path):
+    def change(root):
+        text = (root / "model.yaml").read_text()
+        (root / "model.yaml").write_text(text.replace("  redraw:\n", "  repaint:\n"))
+    with pytest.raises(PackageError, match="repaint"):
+        load_package(_copy(tmp_path, change))
+
+
+def test_scale_belongs_to_upscale_only(tmp_path):
+    def change(root):
+        text = (root / "model.yaml").read_text()
+        (root / "model.yaml").write_text(
+            text.replace("  redraw:\n    strength: 0.6", "  redraw:\n    scale: 2"))
+    with pytest.raises(PackageError, match="for upscale"):
+        load_package(_copy(tmp_path, change))
+
+
+def test_a_workflow_the_edits_cannot_be_built_on_fails_at_load(tmp_path):
+    def change(root):
+        graph = json.loads((root / "generate.json").read_text())
+        graph["88"] = json.loads(json.dumps(graph["8"]))        # a second VAEDecode
+        (root / "generate.json").write_text(json.dumps(graph))
+    with pytest.raises(PackageError, match="anchors"):
+        load_package(_copy(tmp_path, change))
+
+
+def test_the_guide_lists_the_operations():
+    lines = server._edit_lines(load_package(MODELS / "anima"))
+    text = "\n".join(lines)
+    assert "`inpaint`" in text and "`redraw`" in text and "up to 2048 px" in text
+
+
+# ----- `edit` against a fake ComfyUI -------------------------------------------
+
+def _png(size=(896, 1152)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, (200, 40, 90)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+class FakeComfy:
+    def __init__(self):
+        self.submitted, self.uploaded = [], []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/upload/image":
+            body = request.read()
+            start = body.index(b"\r\n\r\n", body.index(b'name="image"')) + 4
+            self.uploaded.append(Image.open(io.BytesIO(body[start:])).copy())
+            name = body.split(b'filename="')[1].split(b'"')[0].decode()
+            return httpx.Response(200, json={"name": name, "subfolder": "", "type": "input"})
+        if path == "/prompt":
+            self.submitted.append(json.loads(request.content)["prompt"])
+            return httpx.Response(200, json={"prompt_id": "pid-1", "node_errors": {}})
+        if path == "/history/pid-1":
+            return httpx.Response(200, json={"pid-1": {
+                "status": {"status_str": "success", "completed": True},
+                "outputs": {"9": {"images": [{"filename": "o.png", "subfolder": "", "type": "output"}]}}}})
+        if path == "/view":
+            return httpx.Response(200, content=_png())
+        if path.startswith("/models/"):
+            return httpx.Response(200, json=["anima-turbo-v1.1.safetensors"])
+        return httpx.Response(404)
+
+
+@pytest.fixture
+def world(monkeypatch, tmp_path):
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    fake = FakeComfy()
+    monkeypatch.setattr(server, "_client", lambda: ComfyClient(
+        "http://comfy.test", transport=httpx.MockTransport(fake)))
+    cfg = server.settings()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    image = cfg.images_dir / "src.png"
+    image.write_bytes(_png())
+    source = gen_mod.Generation(
+        id="20260101-000000-abcd", model="anima", status="done", prompt_id="x",
+        prompt="1girl, hat", negative_prompt="bad", seed=5, size="portrait", width=896,
+        height=1152, params={"steps": 10, "loras": []}, images=[str(image)])
+    gen_mod.save_generation(cfg.generations_dir, source)
+    return fake, cfg, source
+
+
+def _summary(result) -> dict:
+    return json.loads(result[0])
+
+
+@pytest.mark.asyncio
+async def test_inpaint_needs_a_marked_area_then_keeps_the_mask(world):
+    fake, cfg, source = world
+    missing = _summary(await server.edit(source.id, "inpaint", prompt="1girl, straw hat"))
+    assert missing["status"] == "error" and "mark_area" in missing["error"]
+
+    canvas.save_mask(cfg.data_dir, source.id, source.images[0], "60:100,100 200,200")
+    done = _summary(await server.edit(source.id, "inpaint", prompt="1girl, straw hat"))
+    assert done["status"] == "done" and done["operation"] == "inpaint"
+    assert done["source_generation_id"] == source.id and done["strength"] == 1.0
+    assert (done["width"], done["height"], done["size"]) == (896, 1152, "portrait")
+    assert fake.uploaded[0].mode == "RGBA"
+    stored = gen_mod.load_generation(cfg.generations_dir, done["generation_id"])
+    assert Path(stored.mask).is_file() and stored.prompt == "1girl, straw hat"
+    # The copy is the new image's record, not an area marked on the new image.
+    assert not canvas.mask_path(cfg.data_dir, stored.id).is_file()
+    # A second image made from the same marked area does not reuse the uploaded name.
+    await server.edit(source.id, "inpaint")
+    names = [node["inputs"]["image"] for graph in fake.submitted
+             for node in graph.values() if node["class_type"] == "LoadImage"]
+    assert len(set(names)) == 2
+
+
+@pytest.mark.asyncio
+async def test_upscale_keeps_the_prompt_and_records_the_new_size(world):
+    fake, _, source = world
+    done = _summary(await server.edit(source.id, "upscale"))
+    assert done["status"] == "done" and done["strength"] == 0.35
+    assert (done["width"], done["height"], done["size"]) == (1344, 1728, "1344x1728")
+    assert fake.uploaded[0].size == (1344, 1728)
+    graph = fake.submitted[0]
+    assert graph["4"]["inputs"]["text"] == "1girl, hat" and graph["5"]["inputs"]["text"] == "bad"
+    assert graph["7"]["inputs"]["denoise"] == 0.35 and graph["7"]["inputs"]["steps"] == 10
+
+
+@pytest.mark.asyncio
+async def test_redraw_takes_a_strength_and_refuses_a_bad_one(world):
+    fake, _, source = world
+    done = _summary(await server.edit(source.id, "redraw", strength=0.45, seed=9))
+    assert done["strength"] == 0.45 and done["seed"] == 9
+    assert fake.submitted[0]["7"]["inputs"]["denoise"] == 0.45
+    bad = _summary(await server.edit(source.id, "redraw", strength=1.5))
+    assert bad["status"] == "error"
+    unknown = _summary(await server.edit(source.id, "outpaint"))
+    assert unknown["status"] == "error" and "it can: inpaint, redraw, upscale" in unknown["error"]

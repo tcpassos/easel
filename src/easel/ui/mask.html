@@ -10,12 +10,12 @@
   body { font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
          color: var(--color-text-primary, CanvasText); padding: 8px; }
   #stage { position: relative; display: inline-block; max-width: 100%; line-height: 0;
-           border-radius: 8px; overflow: hidden; touch-action: none; }
+           border-radius: 8px; overflow: hidden; }
   #stage img { max-width: 100%; height: auto; display: block; user-select: none;
                -webkit-user-drag: none; }
   #paint { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .55;
            cursor: crosshair; touch-action: none; }
-  #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
   button { font: inherit; padding: 6px 12px; border-radius: 6px; cursor: pointer;
            border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
            background: transparent; color: inherit; }
@@ -28,16 +28,16 @@
 </style>
 </head>
 <body>
-<div id="stage" hidden>
-  <img id="picture" alt="The image to mark">
-  <canvas id="paint"></canvas>
-</div>
 <div id="bar" hidden>
   <button id="brush" aria-pressed="true">Brush</button>
   <button id="eraser" aria-pressed="false">Eraser</button>
   <label>Size <input id="size" type="range" min="8" max="160" value="48"></label>
   <button id="clear">Clear</button>
   <button id="done" class="primary">Done</button>
+</div>
+<div id="stage" hidden>
+  <img id="picture" alt="The image to mark">
+  <canvas id="paint"></canvas>
 </div>
 <div id="status" role="status">Loading the image…</div>
 
@@ -49,6 +49,7 @@
   const status = $("status");
   const ctx = paint.getContext("2d");
   let generationId = null, erasing = false, drawing = false, last = null, loaded = false;
+  let finger = null;   // the pointer that is painting; a second finger is ignored
   // What was drawn, in order: { size, erase, points: [[x, y], ...] } in canvas pixels.
   let strokes = [], current = null;
 
@@ -67,6 +68,7 @@
     window.parent.postMessage({ jsonrpc: "2.0", method, params: params || {} }, "*");
   }
   window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;   // only the chat program speaks here
     const msg = event.data;
     if (!msg || msg.jsonrpc !== "2.0") return;
     if (msg.id !== undefined && !msg.method) {
@@ -105,6 +107,11 @@
 
   async function show(info, mimeType, data) {
     paint.width = info.width; paint.height = info.height;
+    // The brush is sized against the picture, so it is as easy to use on a phone,
+    // where the picture is shown small, as on a large screen.
+    const size = $("size");
+    size.max = Math.round(info.width / 3); size.min = Math.round(info.width / 80);
+    size.value = Math.round(info.width / 12);
     picture.src = "data:" + mimeType + ";base64," + data;
     await picture.decode();
     stage.hidden = false; bar.hidden = false;
@@ -147,17 +154,24 @@
     ctx.globalCompositeOperation = erasing ? "destination-out" : "source-over";
     ctx.strokeStyle = "#ff2d55"; ctx.fillStyle = "#ff2d55";
     ctx.lineWidth = Number($("size").value); ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+    ctx.beginPath();
+    if (from.x === to.x && from.y === to.y) {   // a tap: a line of no length draws nothing
+      ctx.arc(to.x, to.y, ctx.lineWidth / 2, 0, 2 * Math.PI); ctx.fill();
+    } else {
+      ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+    }
   }
   paint.addEventListener("pointerdown", (event) => {
     event.preventDefault();
+    if (drawing) return;
+    finger = event.pointerId;
     paint.setPointerCapture(event.pointerId);
     drawing = true; last = point(event); stroke(last, last);
     current = { size: Number($("size").value), erase: erasing, points: [last] };
     strokes.push(current);
   });
   paint.addEventListener("pointermove", (event) => {
-    if (!drawing) return;
+    if (!drawing || event.pointerId !== finger) return;
     event.preventDefault();
     const now = point(event); stroke(last, now); last = now;
     // Keep a point only when the brush has moved a fair part of its width.
@@ -165,7 +179,8 @@
     if (Math.hypot(now.x - kept.x, now.y - kept.y) >= Math.max(4, current.size / 4)) current.points.push(now);
   });
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
-    paint.addEventListener(type, () => {
+    paint.addEventListener(type, (event) => {
+      if (event.pointerId !== finger) return;
       if (drawing && current && last !== current.points[current.points.length - 1]) current.points.push(last);
       drawing = false;
     });

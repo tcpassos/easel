@@ -32,6 +32,15 @@ GUIDE_FILE = "guide.md"
 #: Slots every `generate` operation must declare.
 REQUIRED_SLOTS = ("positive", "seed", "width", "height")
 
+#: The operations on an earlier image a package may declare, with the strength each
+#: uses when neither the package nor the caller says.
+#:   inpaint  repaint the area the user marked, leave the rest untouched
+#:   redraw   make the whole image again, starting from it
+#:   upscale  enlarge it and redo the detail at the new size
+EDIT_KINDS = {"inpaint": 1.0, "redraw": 0.6, "upscale": 0.35}
+UPSCALE_SCALE = 1.5
+UPSCALE_MAX_SIDE = 2048
+
 #: A variant is named after its file, so the name allows what a file name stem does.
 VARIANT_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
@@ -54,6 +63,32 @@ class ParamSpec(BaseModel):
         return kind(value)
 
 
+class WireTarget(BaseModel):
+    """A linked input of the workflow: the one node of `class_type` (and `title`, when
+    several share the type) and the name of its input."""
+    model_config = ConfigDict(extra="forbid")
+    class_type: str
+    input: str
+    title: str | None = None
+
+
+class Anchors(BaseModel):
+    """Where the operations that work on an earlier image (`EDIT_KINDS`) enter the
+    `generate` workflow. The defaults fit a workflow with one KSampler, one VAEDecode
+    and one SaveImage; a workflow built differently names its own nodes here."""
+    model_config = ConfigDict(extra="forbid")
+    #: The sampler input that takes the empty latent: the earlier image goes in here.
+    latent: WireTarget = WireTarget(class_type="KSampler", input="latent_image")
+    #: The sampler input that takes the model.
+    model: WireTarget = WireTarget(class_type="KSampler", input="model")
+    #: An input wired from the VAE, to encode the earlier image with the same one.
+    vae: WireTarget = WireTarget(class_type="VAEDecode", input="vae")
+    #: The input of the output node that takes the finished image.
+    image: WireTarget = WireTarget(class_type="SaveImage", input="images")
+    #: The slot holding how much of the image the sampler redoes (0 to 1).
+    denoise: Any = Field(default_factory=lambda: {"class_type": "KSampler", "input": "denoise"})
+
+
 class Operation(BaseModel):
     """One workflow and the slots that drive it."""
     model_config = ConfigDict(extra="forbid")
@@ -65,6 +100,7 @@ class Operation(BaseModel):
     params: dict[str, ParamSpec] = Field(default_factory=dict)
     #: Named allowed sizes -> [width, height]. The first entry is the default.
     sizes: dict[str, tuple[int, int]]
+    anchors: Anchors = Field(default_factory=Anchors)
 
     @model_validator(mode="after")
     def _has_sizes(self) -> Operation:
@@ -73,12 +109,17 @@ class Operation(BaseModel):
         return self
 
 
-class WireTarget(BaseModel):
-    """A linked input a stack of loaders is spliced onto. `title` disambiguates."""
+class Edit(BaseModel):
+    """An operation on an earlier image, built on the `generate` workflow: the same
+    model, prompt slots and params, with the image put in at `anchors`. Its key under
+    `operations` says which one it is (`EDIT_KINDS`)."""
     model_config = ConfigDict(extra="forbid")
-    class_type: str
-    input: str
-    title: str | None = None
+    #: How much of the image the sampler redoes when the caller does not say: 1
+    #: replaces it, a low value stays close to it.
+    strength: float | None = Field(gt=0, le=1, default=None)
+    #: `upscale` only: how many times larger, and the longest side it may reach.
+    scale: float | None = Field(gt=1, le=4, default=None)
+    max_side: int | None = Field(ge=64, default=None)
 
 
 class LoaderInsert(BaseModel):
@@ -173,7 +214,8 @@ class ModelPackage(BaseModel):
     #: tools are served by the mcp-danbooru server, not by easel. Omit it for a model
     #: prompted in plain language only.
     vocabulary: str | None = None
-    operations: dict[str, Operation]
+    #: `generate` is a workflow; the other keys are operations on an earlier image.
+    operations: dict[str, Operation | Edit]
     requirements: Requirements | None = None
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
@@ -199,10 +241,31 @@ class ModelPackage(BaseModel):
 
     def operation(self, name: str) -> Operation:
         op = self.operations.get(name)
-        if op is None:
-            raise PackageError(f"model '{self.name}' does not support operation '{name}' "
+        if not isinstance(op, Operation):
+            raise PackageError(f"model '{self.name}' has no workflow for '{name}' "
                                f"(it declares: {', '.join(sorted(self.operations))})")
         return op
+
+    def edits(self) -> dict[str, Edit]:
+        """The operations on an earlier image this package declares, with every value
+        filled in."""
+        found = {}
+        for name, op in self.operations.items():
+            if not isinstance(op, Edit):
+                continue
+            values = {"strength": op.strength if op.strength is not None else EDIT_KINDS[name]}
+            if name == "upscale":
+                values["scale"] = op.scale or UPSCALE_SCALE
+                values["max_side"] = op.max_side or UPSCALE_MAX_SIDE
+            found[name] = Edit(**values)
+        return found
+
+    def edit(self, name: str) -> Edit:
+        found = self.edits()
+        if name not in found:
+            raise PackageError(f"model '{self.name}' cannot '{name}' an image "
+                               f"(it can: {', '.join(found) or 'only generate'})")
+        return found[name]
 
     def file_folders(self) -> dict[str, str]:
         """{param: ComfyUI folder} for the library kinds that fill one generate param."""
@@ -312,6 +375,32 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
             raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
 
 
+def _validate_edits(pkg: ModelPackage) -> None:
+    """Each operation on an earlier image is a known one, and the `generate` workflow
+    has the nodes it is built on."""
+    names = [name for name, op in pkg.operations.items() if isinstance(op, Edit)]
+    if not names:
+        return
+    op = pkg.operations.get("generate")
+    if not isinstance(op, Operation):
+        raise PackageError(f"{pkg.name}: {', '.join(names)} need a 'generate' operation")
+    for name in names:
+        if name not in EDIT_KINDS:
+            raise PackageError(f"{pkg.name}: operation '{name}' needs a workflow, or is "
+                               f"one of: {', '.join(EDIT_KINDS)}")
+        spec = pkg.operations[name]
+        if name != "upscale" and (spec.scale is not None or spec.max_side is not None):
+            raise PackageError(f"{pkg.name}.{name}: 'scale' and 'max_side' are for upscale")
+    graph, anchors = pkg.graphs["generate"], op.anchors
+    try:
+        for field in ("latent", "model", "vae", "image"):
+            library_mod.require_wire(graph, getattr(anchors, field))
+        slots.resolve(graph, "anchors.denoise", anchors.denoise)
+    except slots.SlotError as exc:
+        raise PackageError(f"{pkg.name}: {', '.join(names)} cannot be built on the generate "
+                           f"workflow: {exc}. Name the nodes under generate 'anchors'.") from None
+
+
 def _validate_variants(pkg: ModelPackage) -> None:
     """Each variant overrides real generate params, names a file of its own, and has
     complete requirements once merged with the package's."""
@@ -373,6 +462,8 @@ def load_package(root: Path) -> ModelPackage:
         _read_json(root / pkg.requirements.comfyforge_config,
                    f"comfyforge config for {pkg.name}")
     for op_name, op in pkg.operations.items():
+        if isinstance(op, Edit):
+            continue
         graph = _read_json(root / op.workflow, f"workflow for {pkg.name}.{op_name}")
         _validate_operation(pkg, op_name, op, graph)
         if op_name == "generate":
@@ -383,6 +474,7 @@ def load_package(root: Path) -> ModelPackage:
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
     if pkg.library and "generate" not in pkg.graphs:
         raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
+    _validate_edits(pkg)
     _validate_variants(pkg)
     return pkg
 

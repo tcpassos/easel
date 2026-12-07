@@ -7,7 +7,10 @@
       "description": "Anime-style images from Danbooru tags, with LoRA support.",
       "status": "tested",
       "operations": [
-        "generate"
+        "generate",
+        "inpaint",
+        "redraw",
+        "upscale"
       ],
       "library": [
         "lora",
@@ -45,7 +48,10 @@
       "description": "Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.",
       "status": "experimental",
       "operations": [
-        "generate"
+        "generate",
+        "inpaint",
+        "redraw",
+        "upscale"
       ],
       "library": [
         "lora",

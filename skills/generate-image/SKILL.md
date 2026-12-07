@@ -179,6 +179,22 @@ Never describe an image as matching when it does not.
 - If you no longer have the earlier prompt in context, `get_generation` returns the
   prompt, seed and scene sheet for any generation id.
 
+The cases above make a new image. To keep the image and change it, use `edit`, with
+the operations `get_guide` lists for the model:
+
+- **Only one part should change** (a hat, a hand, the background behind her): call
+  `mark_area`, ask the user to paint the area and say what goes there, then `edit`
+  with `inpaint`. Write the prompt for the whole scene as it should be afterwards,
+  not just for the new thing. The repainted thing has to fit inside the painted area:
+  if it came out cut off or too small, say so and ask for a larger area. To change a
+  different area of the same image, call `mark_area` again first.
+- **"Keep it, but redo the details" / fix a rough render without losing the
+  composition:** `edit` with `redraw`. A lower `strength` stays closer.
+- **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
+  prompt. It runs once per image up to the model's limit.
+- If the model has no such operation, or `mark_area` reports that the chat cannot
+  show it, say so and offer a new render instead.
+
 ## Several images
 
 "Five variations" means five scene sheets that differ on a named axis, and five
