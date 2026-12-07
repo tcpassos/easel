@@ -23,6 +23,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from easel.render import control as control_mod
 from easel.render import library as library_mod
 from easel.render import slots
 
@@ -159,6 +160,28 @@ class LibraryEntry(BaseModel):
         return self
 
 
+class Control(BaseModel):
+    """A way to make a new image follow an earlier one (see `render.control`): the
+    file that does it and the nodes put on the model wire for a render that asks."""
+    model_config = ConfigDict(extra="forbid")
+    #: The ComfyUI model folder that holds `file`.
+    folder: str
+    file: str
+    #: How strongly the image is followed when the caller does not say.
+    strength: float = Field(gt=0, le=2, default=1.0)
+    nodes: dict[str, dict[str, Any]]
+    into: WireTarget = WireTarget(class_type="KSampler", input="model")
+
+    @model_validator(mode="after")
+    def _nodes_can_be_placed(self) -> Control:
+        if not self.folder.isascii() or not all(c.isalnum() or c in "_-" for c in self.folder):
+            raise ValueError(f"folder '{self.folder}' must be a single ComfyUI model-folder name")
+        if not self.file or any(part in ("", ".", "..") for part in self.file.replace("\\", "/").split("/")):
+            raise ValueError("file must be a name ComfyUI lists, not a path")
+        control_mod.check_nodes(self.nodes)
+        return self
+
+
 class Requirements(BaseModel):
     """What a machine needs to run this model. Read by whoever provisions one (the
     setup-environment skill), so it never has to guess sizes for a model."""
@@ -220,6 +243,9 @@ class ModelPackage(BaseModel):
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
     library: dict[str, LibraryEntry] = Field(default_factory=dict)
+    #: Ways `render` can follow an earlier image. Keys are the kinds its `control`
+    #: accepts; the first is the one used when the caller names none.
+    controls: dict[str, Control] = Field(default_factory=dict)
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; easel itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
@@ -375,6 +401,19 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
             raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
 
 
+def _validate_controls(pkg: ModelPackage) -> None:
+    """Each control replaces one wire the `generate` workflow has."""
+    if not pkg.controls:
+        return
+    if "generate" not in pkg.graphs:
+        raise PackageError(f"{pkg.name}: controls need a 'generate' operation")
+    for kind, control in pkg.controls.items():
+        try:
+            library_mod.require_wire(pkg.graphs["generate"], control.into)
+        except slots.SlotError as exc:
+            raise PackageError(f"{pkg.name} control '{kind}': {exc}") from None
+
+
 def _validate_edits(pkg: ModelPackage) -> None:
     """Each operation on an earlier image is a known one, and the `generate` workflow
     has the nodes it is built on."""
@@ -474,6 +513,7 @@ def load_package(root: Path) -> ModelPackage:
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
     if pkg.library and "generate" not in pkg.graphs:
         raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
+    _validate_controls(pkg)
     _validate_edits(pkg)
     _validate_variants(pkg)
     return pkg

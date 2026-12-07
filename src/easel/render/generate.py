@@ -63,6 +63,8 @@ class Generation(BaseModel):
     source_id: str | None = None
     strength: float | None = None
     mask: str | None = None
+    #: The earlier image this one was made to follow: {kind, generation_id, strength}.
+    control: dict[str, Any] | None = None
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 
@@ -220,7 +222,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
     `edit` changes the filled graph before it is sent, for an operation built on the
     `generate` workflow (see `render.edit`); `record` then holds what the generation
     stores in place of the workflow's own values: `size`, `width`, `height`,
-    `source_id`, `strength`."""
+    `source_id`, `strength`, `control`."""
     used_seed = random_seed() if seed is None else int(seed)
     graph, resolved = build_graph(pkg, prompt=prompt, negative_prompt=negative_prompt,
                                   seed=used_seed, size=size, params=params)

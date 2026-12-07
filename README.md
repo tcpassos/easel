@@ -61,7 +61,7 @@ changing a package.
 | Tool | Purpose |
 |---|---|
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
-| `render` | Render one image; returns the file path, the seed and a preview |
+| `render` | Render one image; returns the file path, the seed and a preview. With `control`, the new image follows an earlier one (its outlines, for a package that declares `controls`) |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |

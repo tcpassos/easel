@@ -192,6 +192,12 @@ the operations `get_guide` lists for the model:
   composition:** `edit` with `redraw`. A lower `strength` stays closer.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
   prompt. It runs once per image up to the model's limit.
+- **"Same pose, another character" / "this drawing, but in watercolour" / "keep the
+  composition and change everything else":** that is a new image that follows the old
+  one, not an edit. When `get_guide` has "Following an earlier image", call `render`
+  with a full new prompt and `control: {"generation_id": ...}`. It keeps the outlines,
+  so describe a scene that fits them. If the result follows the old image too closely,
+  lower `strength` (0.6, say).
 - If the model has no such operation, or `mark_area` reports that the chat cannot
   show it, say so and offer a new render instead.
 

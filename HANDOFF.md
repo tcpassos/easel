@@ -32,8 +32,9 @@ a fonte das regras de pose e de roupa.
   easel. Nenhuma ferramenta do easel tem nome de modelo nem conhece tags.
 - Editar uma imagem pronta é do easel, e não de plugins de terceiros (decisão revista
   em dezembro de 2026, ver passo 27): `inpaint`, `redraw` e `upscale` são operações que
-  o pacote do modelo declara, todas pela ferramenta `edit`. ControlNet vem depois, como
-  um eixo à parte (igual aos LoRAs), e não como operação.
+  o pacote do modelo declara, todas pela ferramenta `edit`. ControlNet é um eixo à
+  parte (igual aos LoRAs), e não uma operação: o pacote declara `controls`, e o
+  `render` recebe `control` (ver passo 28).
 
 ## 2. Onde está cada coisa
 
@@ -59,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         191 testes
+tests/                                         212 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -299,6 +300,31 @@ As imagens geradas pelo plugin instalado ficam em
     - Avaliado e deixado de fora: trocar o chat pelo painel do `artokun/comfyui-mcp`
       com o LLM do pod. Em teste, gerou bem, mas não entregou inpaint nem upscale com
       o LLM local.
+
+28. **Seguir uma imagem pronta (ControlNet), passo 1** (mesmo ramo; **escrito e com
+    testes, ainda não rodado num ComfyUI de verdade**).
+    - O pacote declara `controls`. Cada um tem o arquivo (`folder`, `file`), a força
+      padrão e um pedaço de workflow (`nodes`) que o easel põe no fio do modelo só no
+      render que pede (`src/easel/render/control.py`). Em `nodes`, `$model`, `$image`,
+      `$file` e `$strength` são preenchidos pelo easel; a saída do último nó ocupa o
+      lugar do fio. Sem `control`, o grafo não muda.
+    - `render(..., control={"generation_id", "strength"?, "kind"?})`. O easel recorta a
+      imagem seguida para o tamanho do render e a envia; sem `size`, usa o tamanho
+      dela. A geração guarda `control`. Se o arquivo não está no ComfyUI, o erro diz
+      qual é antes de enviar qualquer coisa; `check_environment` lista o arquivo em
+      `weights` (com o link) e os nós que faltarem em `controls_unavailable`.
+    - Anima tem `lines`: `LoadImage → Canny → AnimaLLLiteApply`, com `ModelPatchLoader`,
+      todos do núcleo do ComfyUI. O arquivo é o
+      `anima-lllite-any-test-like-v2.safetensors` (16 MB, kohya-ss, pasta
+      `model_patches`), já no `comfyforge.json` do pacote. Os pesos `lineart-1` e
+      `scribble-1` do mesmo repositório são da geração Preview3 e não foram usados: o
+      `any-test-like-v2` é o treinado para o Anima-Base v1.0 e aceita linhas, rabisco
+      e tons de cinza. Mesma licença não comercial do Anima.
+    - **A medir em pod:** se a saída do Canny (linhas brancas em fundo preto) serve a
+      esse peso, a força padrão (1,0, sem medição) e o efeito com o Anima-Turbo em 10
+      passos. Krea 2 não tem controle declarado (o único que existe pede custom node).
+    - Próximos passos pensados, não aprovados: rabisco desenhado no chat; profundidade
+      e pose (pedem `comfyui_controlnet_aux`); profundidade no Krea 2.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS

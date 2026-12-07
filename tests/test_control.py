@@ -1,0 +1,137 @@
+"""Following an earlier image: the package declares a control, `render` puts its nodes
+on the model wire for the one render that asks and records what it followed."""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from easel import server
+from easel.modelpkg import PackageError, load_package
+from easel.render import control
+from easel.render import generate as gen_mod
+from tests.test_edit import MODELS, _summary, world  # noqa: F401  (a fixture)
+
+ONLY_PACKAGE = "anima"
+FILE = "anima-lllite-any-test-like-v2.safetensors"
+
+
+def _by_type(graph: dict) -> dict:
+    return {node["class_type"]: node for node in graph.values()}
+
+
+def test_the_nodes_go_on_the_model_wire_over_a_lora():
+    pkg = load_package(MODELS / "anima")
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
+                                   params={"loras": [{"name": "a.safetensors"}]})
+    before = dict(graph)
+    control.apply(graph, pkg.controls["lines"], "easel-x.png", 0.7)
+    nodes = _by_type(graph)
+    applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
+    assert applied["class_type"] == "AnimaLLLiteApply"
+    assert applied["inputs"]["strength"] == 0.7
+    assert graph[applied["inputs"]["model"][0]]["class_type"] == "LoraLoaderModelOnly"
+    assert graph[applied["inputs"]["model_patch"][0]]["inputs"] == {"name": FILE}
+    edges = graph[applied["inputs"]["image"][0]]
+    assert edges["class_type"] == "Canny"
+    assert graph[edges["inputs"]["image"][0]]["inputs"] == {"image": "easel-x.png"}
+    assert all(graph[key] == node for key, node in before.items() if key != "7")
+
+
+def test_without_a_control_nothing_is_asked_of_the_package():
+    assert control.parse(None, {}) is None
+    with pytest.raises(ValueError, match="no controls"):
+        control.parse({"generation_id": "x"}, {})
+
+
+@pytest.mark.parametrize("value, message", [
+    ("x", "an object"),
+    ({"generation_id": "x", "image": "y"}, "unknown field"),
+    ({"generation_id": "x", "kind": "depth"}, "unknown kind 'depth'. This model has: lines"),
+    ({"kind": "lines"}, "names the image"),
+    ({"generation_id": "x", "strength": 0}, "strength"),
+    ({"generation_id": "x", "strength": True}, "strength"),
+])
+def test_a_bad_control_is_refused(value, message):
+    kinds = load_package(MODELS / "anima").controls
+    with pytest.raises(ValueError, match=message):
+        control.parse(value, kinds)
+
+
+def test_the_first_kind_and_its_strength_are_the_defaults():
+    kinds = load_package(MODELS / "anima").controls
+    assert control.parse({"generation_id": "x"}, kinds) == {
+        "kind": "lines", "generation_id": "x", "strength": 1.0}
+
+
+def _copy(tmp_path, change) -> Path:
+    root = tmp_path / "anima"
+    shutil.copytree(MODELS / "anima", root)
+    manifest = yaml.safe_load((root / "model.yaml").read_text(encoding="utf-8"))
+    change(manifest["controls"]["lines"])
+    (root / "model.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda c: c["nodes"]["apply"]["inputs"].update(model="$modle"), "unknown value"),
+    (lambda c: c["nodes"]["apply"]["inputs"].update(model=["7", 0]), "a link is"),
+    (lambda c: c["nodes"]["apply"]["inputs"].pop("model"), "never uses \\$model"),
+    (lambda c: c["nodes"]["edges"].pop("class_type"), "class_type"),
+    (lambda c: c.update(folder="../x"), "folder"),
+    (lambda c: c.update(into={"class_type": "Nope", "input": "model"}), "control 'lines'"),
+])
+def test_a_control_that_cannot_be_placed_fails_at_load(tmp_path, change, message):
+    with pytest.raises(PackageError, match=message):
+        load_package(_copy(tmp_path, change))
+
+
+def test_krea2_declares_none():
+    assert load_package(MODELS / "krea2").controls == {}
+
+
+@pytest.mark.asyncio
+async def test_the_guide_says_how_to_follow_an_image():
+    guide = await server.get_guide()
+    assert "## Following an earlier image" in guide and "- `lines`:" in guide
+
+
+@pytest.mark.asyncio
+async def test_render_follows_an_image_and_records_it(world, monkeypatch):  # noqa: F811
+    fake, _, source = world
+    result = await server.render("1boy, armor", control={"generation_id": source.id})
+    summary = _summary(result)
+    assert summary["status"] == "done"
+    assert summary["control"] == {"kind": "lines", "generation_id": source.id, "strength": 1.0}
+    assert summary["size"] == "portrait" and "source_generation_id" not in summary
+    assert fake.uploaded[0].size == (896, 1152)
+    nodes = _by_type(fake.submitted[0])
+    assert "AnimaLLLiteApply" in nodes and nodes["KSampler"]["inputs"]["denoise"] == 1
+    assert nodes["LoadImage"]["inputs"]["image"].startswith(f"easel-{source.id}-")
+
+
+@pytest.mark.asyncio
+async def test_the_image_is_cropped_to_the_size_asked_for(world):  # noqa: F811
+    fake, _, source = world
+    summary = _summary(await server.render("p", size="landscape",
+                                           control={"generation_id": source.id}))
+    assert (summary["width"], summary["height"]) == (1152, 896)
+    assert fake.uploaded[0].size == (1152, 896)
+
+
+@pytest.mark.asyncio
+async def test_a_missing_file_is_said_before_anything_is_sent(world, monkeypatch):  # noqa: F811
+    fake, _, source = world
+    monkeypatch.setattr(fake, "files", ["anima-turbo-v1.1.safetensors"])
+    summary = _summary(await server.render("p", control={"generation_id": source.id}))
+    assert summary["status"] == "error" and FILE in summary["error"]
+    assert not fake.uploaded and not fake.submitted
+
+
+@pytest.mark.asyncio
+async def test_an_image_that_does_not_exist_is_refused(world):  # noqa: F811
+    summary = _summary(await server.render("p", control={"generation_id": "20260101-000000-ffff"}))
+    assert summary["status"] == "error" and "no generation" in summary["error"]

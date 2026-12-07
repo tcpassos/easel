@@ -91,6 +91,33 @@ library:
         class_type: KSampler
         input: model
 
+# Ways a render can follow an earlier image (render's `control`). `nodes` go on the
+# model wire for that one render: `$model`, `$image`, `$file` and `$strength` are
+# filled in by easel, and the last node's output replaces the wire. Core nodes only.
+controls:
+  lines:
+    # ControlNet-LLLite for Anima-Base v1.0 by kohya-ss, trained on line art, scribbles
+    # and grayscale pictures. Canny turns the earlier image into white lines on black.
+    folder: model_patches
+    file: anima-lllite-any-test-like-v2.safetensors
+    strength: 1.0
+    nodes:
+      edges:
+        class_type: Canny
+        inputs: {image: $image, low_threshold: 0.4, high_threshold: 0.8}
+      patch:
+        class_type: ModelPatchLoader
+        inputs: {name: $file}
+      apply:
+        class_type: AnimaLLLiteApply
+        inputs:
+          model: $model
+          model_patch: [patch, 0]
+          image: [edges, 0]
+          strength: $strength
+          start_percent: 0.0
+          end_percent: 1.0
+
 # Starter prompts for a chat's empty screen.
 suggestions:
   - title: Draw a character

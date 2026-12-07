@@ -129,6 +129,8 @@ def _png(size=(896, 1152)) -> bytes:
 class FakeComfy:
     def __init__(self):
         self.submitted, self.uploaded = [], []
+        self.files = ["anima-turbo-v1.1.safetensors",
+                      "anima-lllite-any-test-like-v2.safetensors"]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -148,7 +150,7 @@ class FakeComfy:
         if path == "/view":
             return httpx.Response(200, content=_png())
         if path.startswith("/models/"):
-            return httpx.Response(200, json=["anima-turbo-v1.1.safetensors"])
+            return httpx.Response(200, json=self.files)
         return httpx.Response(404)
 
 

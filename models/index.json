@@ -16,6 +16,9 @@
         "lora",
         "model"
       ],
+      "controls": [
+        "lines"
+      ],
       "vocabulary": "danbooru",
       "requirements": {
         "min_vram_gb": 8,
@@ -37,6 +40,10 @@
           {
             "category": "vae",
             "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/vae/qwen_image_vae.safetensors"
+          },
+          {
+            "category": "model_patches",
+            "url": "https://huggingface.co/kohya-ss/Anima-LLLite/resolve/main/anima-lllite-any-test-like-v2.safetensors"
           }
         ],
         "workflows": []
@@ -57,6 +64,7 @@
         "lora",
         "model"
       ],
+      "controls": [],
       "vocabulary": null,
       "requirements": {
         "min_vram_gb": 16,

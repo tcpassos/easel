@@ -45,6 +45,7 @@ def build_index(models_dir: Path) -> dict:
             "status": pkg.status,
             "operations": sorted(pkg.operations),
             "library": sorted(pkg.library),
+            "controls": list(pkg.controls),
             "vocabulary": pkg.vocabulary,
         }
         entry.update(_needs(pkg))
