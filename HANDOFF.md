@@ -287,8 +287,15 @@ As imagens geradas pelo plugin instalado ficam em
       A página manda os traços como texto, e o easel desenha a máscara.
     - Inpaint sem emenda: máscara com borda suave (crescer 16, desfocar 16 numa imagem
       de 896 px) mais `DifferentialDiffusion`. Medido em pod, com Anima e Krea 2 nvfp4.
-    - **Não testado em pod:** `redraw` e `upscale` (as forças 0,6 e 0,35 são ponto de
-      partida, não medida), e um cliente local de verdade (Claude Desktop).
+    - Medido em pod (RTX A6000, 7 de dezembro), com Anima e Krea 2 nvfp4, chamando
+      as ferramentas direto e depois pelo chat com o LLM local: `redraw` em 0,4, 0,6
+      e 0,8 mantém a composição e muda cada vez mais os detalhes (0,6 ficou o
+      padrão); `upscale` de 0,15 a 0,5 sempre ganha nitidez, e quanto mais alto mais
+      mexe em coisas pequenas, como a cor de um olho (0,2 ficou o padrão; mesmo aí o
+      rosto muda um pouco); `inpaint` sem emenda. Pelo chat, o LLM chamou `mark_area`,
+      `edit` com `inpaint` e `edit` com `upscale` na hora certa.
+    - **Não testado:** um cliente local de verdade (Claude Desktop) e a página do
+      pincel num celular real (só em emulação).
     - Avaliado e deixado de fora: trocar o chat pelo painel do `artokun/comfyui-mcp`
       com o LLM do pod. Em teste, gerou bem, mas não entregou inpaint nem upscale com
       o LLM local.

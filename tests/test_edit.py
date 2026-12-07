@@ -203,12 +203,12 @@ async def test_inpaint_needs_a_marked_area_then_keeps_the_mask(world):
 async def test_upscale_keeps_the_prompt_and_records_the_new_size(world):
     fake, _, source = world
     done = _summary(await server.edit(source.id, "upscale"))
-    assert done["status"] == "done" and done["strength"] == 0.35
+    assert done["status"] == "done" and done["strength"] == 0.2
     assert (done["width"], done["height"], done["size"]) == (1344, 1728, "1344x1728")
     assert fake.uploaded[0].size == (1344, 1728)
     graph = fake.submitted[0]
     assert graph["4"]["inputs"]["text"] == "1girl, hat" and graph["5"]["inputs"]["text"] == "bad"
-    assert graph["7"]["inputs"]["denoise"] == 0.35 and graph["7"]["inputs"]["steps"] == 10
+    assert graph["7"]["inputs"]["denoise"] == 0.2 and graph["7"]["inputs"]["steps"] == 10
 
 
 @pytest.mark.asyncio

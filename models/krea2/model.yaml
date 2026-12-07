@@ -83,7 +83,9 @@ operations:
   redraw:
     strength: 0.6
   upscale:
-    strength: 0.35
+    # Measured on a pod from 0.15 to 0.5: every value sharpens, and the higher ones
+    # start to change small things (the colour of an eye, the lines of a face).
+    strength: 0.2
     scale: 1.5
     max_side: 2048
 
