@@ -92,8 +92,37 @@ def test_a_control_that_cannot_be_placed_fails_at_load(tmp_path, change, message
         load_package(_copy(tmp_path, change))
 
 
-def test_krea2_declares_none():
-    assert load_package(MODELS / "krea2").controls == {}
+def test_krea2_depth_encodes_the_map_with_the_vae_and_the_latent_of_the_workflow():
+    pkg = load_package(MODELS / "krea2")
+    spec = pkg.controls["depth"]
+    assert spec.drawing_strength is None
+    assert spec.files() == [("loras", "depth-control-lora.safetensors"),
+                            ("geometry_estimation", "depth_anything_3_small.safetensors")]
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
+                                   params={"loras": [{"name": "a.safetensors"}]})
+    control.apply(graph, spec, "easel-x.png", 0.6,
+                  anchors=pkg.operation(gen_mod.OPERATION).anchors)
+    nodes = _by_type(graph)
+    applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
+    assert applied["class_type"] == "Krea2ControlApply"
+    loader = graph[applied["inputs"]["model"][0]]
+    assert loader["inputs"]["lora_name"] == "depth-control-lora.safetensors"
+    assert loader["inputs"]["strength"] == 0.6
+    assert graph[loader["inputs"]["model"][0]]["class_type"] == "LoraLoaderModelOnly"
+    encode = graph[applied["inputs"]["control_latent"][0]]
+    assert graph[encode["inputs"]["vae"][0]]["class_type"] == "VAELoader"
+    assert encode["inputs"]["latent"] == nodes["KSampler"]["inputs"]["latent_image"]
+    assert graph[encode["inputs"]["control_image"][0]]["class_type"] == "DA3Render"
+
+
+def test_a_control_that_reads_the_vae_needs_the_workflow_to_have_one(tmp_path):
+    root = tmp_path / "krea2"
+    shutil.copytree(MODELS / "krea2", root)
+    manifest = yaml.safe_load((root / "model.yaml").read_text(encoding="utf-8"))
+    manifest["operations"]["generate"]["anchors"] = {"vae": {"class_type": "Nope", "input": "vae"}}
+    (root / "model.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackageError, match="Nope"):
+        load_package(root)
 
 
 @pytest.mark.asyncio

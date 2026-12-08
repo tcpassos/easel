@@ -60,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         222 testes
+tests/                                         223 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -328,7 +328,6 @@ As imagens geradas pelo plugin instalado ficam em
       Com `size` de outra proporção, a imagem seguida é recortada pelo centro.
     - **Não testado:** pelo chat com o LLM local, e junto com LoRA num ComfyUI de
       verdade. Krea 2 não tem controle declarado (o único que existe pede custom node).
-    - Próximo passo pensado, não aprovado: profundidade no Krea 2 (pede custom node).
 
 29. **Rabisco desenhado no chat (ControlNet, passo 2)** (mesmo ramo, ainda sem merge nem tag).
     - Ferramenta `sketch(size?, package?)`: abre a mesma página MCP App do pincel, em
@@ -387,6 +386,29 @@ As imagens geradas pelo plugin instalado ficam em
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
+
+31. **Profundidade no Krea 2** (mesmo ramo, ainda sem merge nem tag).
+    - `models/krea2/model.yaml` ganhou `controls.depth`: o control LoRA
+      `depth-control-lora.safetensors` (862 MB, `Patil/Krea-2-depth-controlnet`, pasta
+      `loras`, licença comunitária do Krea 2) sobre o mapa do Depth Anything 3 pequeno,
+      o mesmo do Anima. O ComfyUI não carrega esse arquivo com nós próprios: os três
+      nós `Krea2Control*` vêm do custom node `facok/comfyui-krea2-controlnet` (um
+      arquivo Python, sem dependências), posto na lista `nodes` dos dois
+      `comfyforge*.json` do pacote, fixado no commit `79ebfd3`.
+    - No easel, um pedaço de controle pode usar `$vae` e `$latent`: o VAE e o latent
+      vazio do workflow, achados pelos `anchors` do `generate` e conferidos na carga do
+      pacote. `list_library` deixa de listar o arquivo de um controle entre os LoRAs.
+    - **Medido em pod** (RTX A6000, 8 de dezembro, Turbo nvfp4, 8 passos, `render`
+      direto): funciona, mas segue mais solto que o do Anima. Em 1,0 o layout de uma
+      sala é seguido e uma pose agachada não; de 1,25 (o padrão) para cima a pose vem
+      de forma aproximada; em 1,5 a imagem começa a perder nitidez; em 2,0 quebra (sai
+      o próprio mapa). Ilustração chapada não pega a pose em nenhuma força. Mapa
+      invertido piora: perto = branco está certo. Um render com controle levou cerca
+      de 90 s contra 65 s sem, com o LLM na mesma GPU e os modelos recarregados a cada
+      render.
+    - **Não testado:** a variante fp8, junto com LoRA comum, pelo chat com o LLM, e o
+      custom node instalado pelo `provision.sh` a partir do config (no pod de teste foi
+      clonado à mão).
 
 ## 6. O que falta
 

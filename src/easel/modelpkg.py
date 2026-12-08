@@ -430,14 +430,18 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
 
 
 def _validate_controls(pkg: ModelPackage) -> None:
-    """Each control replaces one wire the `generate` workflow has."""
+    """Each control replaces one wire the `generate` workflow has, and finds there the
+    VAE and the latent it reads."""
     if not pkg.controls:
         return
-    if "generate" not in pkg.graphs:
+    op = pkg.operations.get("generate")
+    if not isinstance(op, Operation):
         raise PackageError(f"{pkg.name}: controls need a 'generate' operation")
     for kind, control in pkg.controls.items():
         try:
             library_mod.require_wire(pkg.graphs["generate"], control.into)
+            for anchor in control_mod.anchored(control.nodes):
+                library_mod.require_wire(pkg.graphs["generate"], getattr(op.anchors, anchor))
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} control '{kind}': {exc}") from None
 

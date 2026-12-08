@@ -5,8 +5,10 @@ small piece of workflow (`nodes`) that easel puts on the model wire for the one 
 that asks for it. With no control asked for, the graph is unchanged.
 
 In `nodes`, an input may be a link to another node of the piece (`[key, output]`) or
-one of four values easel fills in: `$model` (the wire being replaced), `$image` (the
-earlier image, already at the size of the render), `$file` and `$strength`. The last
+one of the values easel fills in: `$model` (the wire being replaced), `$image` (the
+earlier image, already at the size of the render), `$file`, `$strength`, and for a
+control that encodes the image itself `$vae` and `$latent` (the VAE and the empty
+latent of the workflow, found through the `anchors` of `generate`). The last
 node's first output takes the place of `$model`. How the earlier image becomes what
 the control file expects (an edge detector, say) is part of the piece, so nothing
 here names a node type. `extract` names that node: when the image followed is a
@@ -22,7 +24,9 @@ from PIL import Image, ImageOps
 
 from easel.render import library, slots
 
-PLACEHOLDERS = ("$model", "$image", "$file", "$strength")
+PLACEHOLDERS = ("$model", "$image", "$file", "$strength", "$vae", "$latent")
+#: The ones read off the workflow through an anchor of the `generate` operation.
+ANCHORED = {"$vae": "vae", "$latent": "latent"}
 #: The ones a piece has to use: it replaces the model wire, and it follows the image.
 REQUIRED = ("$model", "$image")
 
@@ -58,6 +62,13 @@ def check_nodes(nodes: dict[str, Any], extract: str | None = None) -> None:
     missing = [name for name in REQUIRED if name not in used]
     if missing:
         raise ValueError(f"'nodes' never uses {' or '.join(missing)}")
+
+
+def anchored(nodes: dict[str, Any]) -> list[str]:
+    """The anchors (`vae`, `latent`) the piece reads a wire from."""
+    used = {value for node in nodes.values() for value in (node.get("inputs") or {}).values()
+            if isinstance(value, str)}
+    return [anchor for name, anchor in ANCHORED.items() if name in used]
 
 
 def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
@@ -125,10 +136,11 @@ def drawn(image_path: str, size: tuple[int, int]) -> bytes:
 
 
 def apply(graph: dict, control: Any, image_name: str, strength: float, *,
-          drawing: bool = False) -> None:
+          drawing: bool = False, anchors: Any = None) -> None:
     """Put the control's nodes on the model wire of the filled graph, in place,
     following the uploaded image `image_name`. With `drawing`, that image is lines
-    already and the control's `extract` node is left out."""
+    already and the control's `extract` node is left out. `anchors` are those of the
+    `generate` operation, for a piece that uses `$vae` or `$latent`."""
     node_id, input_name = library.require_wire(graph, control.into)
     numeric = [int(key) for key in graph if str(key).isdigit()]
     first = max(numeric, default=0) + 1
@@ -139,6 +151,10 @@ def apply(graph: dict, control: Any, image_name: str, strength: float, *,
     ids = {key: str(first + 1 + index) for index, key in enumerate(placed)}
     filled = {"$model": graph[node_id]["inputs"][input_name], "$image": [load, 0],
               "$file": control.file, "$strength": strength}
+    for name, anchor in ANCHORED.items():
+        if anchor in anchored(control.nodes):
+            at, wired = library.require_wire(graph, getattr(anchors, anchor))
+            filled[name] = graph[at]["inputs"][wired]
     for key in placed:
         node = control.nodes[key]
         inputs = {}

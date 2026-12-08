@@ -73,7 +73,9 @@
         "lora",
         "model"
       ],
-      "controls": [],
+      "controls": [
+        "depth"
+      ],
       "vocabulary": null,
       "requirements": {
         "min_vram_gb": 16,
@@ -82,7 +84,12 @@
       },
       "config": {
         "schemaVersion": 1,
-        "nodes": [],
+        "nodes": [
+          {
+            "url": "https://github.com/facok/comfyui-krea2-controlnet",
+            "ref": "79ebfd3bd80d2180b334dd7ce57f3c9ddaa0848f"
+          }
+        ],
         "models": [
           {
             "category": "diffusion_models",
@@ -95,6 +102,14 @@
           {
             "category": "vae",
             "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/Patil/Krea-2-depth-controlnet/resolve/main/depth-control-lora.safetensors"
+          },
+          {
+            "category": "geometry_estimation",
+            "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
           }
         ],
         "workflows": []
@@ -113,7 +128,12 @@
           },
           "config": {
             "schemaVersion": 1,
-            "nodes": [],
+            "nodes": [
+              {
+                "url": "https://github.com/facok/comfyui-krea2-controlnet",
+                "ref": "79ebfd3bd80d2180b334dd7ce57f3c9ddaa0848f"
+              }
+            ],
             "models": [
               {
                 "category": "diffusion_models",
@@ -126,6 +146,14 @@
               {
                 "category": "vae",
                 "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/Patil/Krea-2-depth-controlnet/resolve/main/depth-control-lora.safetensors"
+              },
+              {
+                "category": "geometry_estimation",
+                "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
               }
             ],
             "workflows": []
@@ -146,7 +174,12 @@
           },
           "config": {
             "schemaVersion": 1,
-            "nodes": [],
+            "nodes": [
+              {
+                "url": "https://github.com/facok/comfyui-krea2-controlnet",
+                "ref": "79ebfd3bd80d2180b334dd7ce57f3c9ddaa0848f"
+              }
+            ],
             "models": [
               {
                 "category": "diffusion_models",
@@ -159,6 +192,14 @@
               {
                 "category": "vae",
                 "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/Patil/Krea-2-depth-controlnet/resolve/main/depth-control-lora.safetensors"
+              },
+              {
+                "category": "geometry_estimation",
+                "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
               }
             ],
             "workflows": []

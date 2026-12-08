@@ -429,8 +429,9 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
     data = await asyncio.to_thread(control_mod.drawn if drawing else control_mod.fitted,
                                    source.images[0], sizes[size])
     name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
+    anchors = pkg.operation(gen_mod.OPERATION).anchors
     return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"],
-                                                          drawing=drawing),
+                                                          drawing=drawing, anchors=anchors),
                   "record": {"control": asked}}
 
 
@@ -773,6 +774,10 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
         files = await _client().model_files(entry.folder)
     except ComfyError as exc:
         return _fail(exc)[0]
+    # A control's file is used through `control`, not as an entry of this list.
+    taken = {file for control in pkg.controls.values() for folder, file in control.files()
+             if folder == entry.folder}
+    files = [file for file in files if not any(library.file_installed([file], t) for t in taken)]
     page, total = library.narrow(files, query, _clamp(limit, LIBRARY_LIMIT))
     report: dict[str, Any] = {
         "kind": kind,
