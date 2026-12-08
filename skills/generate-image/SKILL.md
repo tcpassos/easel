@@ -199,6 +199,11 @@ the operations `get_guide` lists for the model:
   so describe a scene that fits them. If the result keeps things the prompt changed
   (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
   to 1.
+- **"Let me draw the pose" / "I'll sketch where things go":** when `get_guide` has
+  "Following an earlier image", call `sketch` (with the `size` the image should have),
+  ask the user to draw and to say what the drawing is, then `render` with that size
+  and `control: {"generation_id": <sketch_id>}`. The prompt has to name what the lines
+  are: a rough drawing says where things are, not what they are.
 - If the model has no such operation, or `mark_area` reports that the chat cannot
   show it, say so and offer a new render instead.
 

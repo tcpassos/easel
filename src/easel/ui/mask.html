@@ -7,10 +7,14 @@
 <title>Mark an area</title>
 <style>
   html, body { margin: 0; padding: 0; background: transparent; }
+  [hidden] { display: none !important; }
   body { font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
          color: var(--color-text-primary, CanvasText); padding: 8px; }
   #stage { position: relative; display: inline-block; max-width: 100%; line-height: 0;
            border-radius: 8px; overflow: hidden; }
+  #stage.sheet { display: block; box-sizing: border-box; background: #fff;
+                 border: 1px solid #9ca3af; }
+  #stage.sheet #paint { position: static; opacity: 1; width: 100%; height: auto; }
   #stage img { max-width: 100%; height: auto; display: block; user-select: none;
                -webkit-user-drag: none; }
   #paint { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .55;
@@ -31,7 +35,7 @@
 <div id="bar" hidden>
   <button id="brush" aria-pressed="true">Brush</button>
   <button id="eraser" aria-pressed="false">Eraser</button>
-  <label>Size <input id="size" type="range" min="8" max="160" value="48"></label>
+  <label id="sizing">Size <input id="size" type="range" min="8" max="160" value="48"></label>
   <button id="clear">Clear</button>
   <button id="done" class="primary">Done</button>
 </div>
@@ -52,6 +56,8 @@
   let finger = null;   // the pointer that is painting; a second finger is ignored
   // What was drawn, in order: { size, erase, points: [[x, y], ...] } in canvas pixels.
   let strokes = [], current = null;
+  // Set when the page is a blank sheet to draw on rather than an image to mark.
+  let sketchId = null;
 
   // ---- JSON-RPC over postMessage: the page is a client of the chat program. ----
   let nextId = 1;
@@ -138,8 +144,28 @@
     }
   }
 
+  // A blank sheet: a thin dark pen, and an eraser a few times wider.
+  function sheet(info) {
+    if (loaded) return;
+    loaded = true;
+    sketchId = info.sketch_id;
+    paint.width = info.width; paint.height = info.height;
+    stage.classList.add("sheet"); picture.hidden = true;
+    stage.style.maxWidth = info.width + "px";
+    $("sizing").hidden = true; $("brush").textContent = "Pen";
+    stage.hidden = false; bar.hidden = false;
+    say("Draw what the image should follow, then press Done.");
+  }
+  const width = () => sketchId
+    ? Math.max(2, Math.round(paint.width / 160)) * (erasing ? 6 : 1)
+    : Number($("size").value);
+
   handlers["ui/notifications/tool-result"] = (params) => {
     const sent = (params._meta || {})["easel/canvas"];
+    try {
+      const told = payload(params);
+      if (told.sketch_id) return sheet(told);
+    } catch (err) { say(err.message, true); return; }
     try { open((sent && sent.generation_id) || payload(params).generation_id, sent); }
     catch (err) { say(err.message, true); }
   };
@@ -152,8 +178,8 @@
   }
   function stroke(from, to) {
     ctx.globalCompositeOperation = erasing ? "destination-out" : "source-over";
-    ctx.strokeStyle = "#ff2d55"; ctx.fillStyle = "#ff2d55";
-    ctx.lineWidth = Number($("size").value); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = ctx.fillStyle = sketchId ? "#111" : "#ff2d55";
+    ctx.lineWidth = width(); ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.beginPath();
     if (from.x === to.x && from.y === to.y) {   // a tap: a line of no length draws nothing
       ctx.arc(to.x, to.y, ctx.lineWidth / 2, 0, 2 * Math.PI); ctx.fill();
@@ -167,7 +193,7 @@
     finger = event.pointerId;
     paint.setPointerCapture(event.pointerId);
     drawing = true; last = point(event); stroke(last, last);
-    current = { size: Number($("size").value), erase: erasing, points: [last] };
+    current = { size: width(), erase: erasing, points: [last] };
     strokes.push(current);
   });
   paint.addEventListener("pointermove", (event) => {
@@ -199,9 +225,21 @@
     + s.points.map((p) => Math.round(p.x) + "," + Math.round(p.y)).join(" ")).join(";");
 
   $("done").addEventListener("click", async () => {
-    if (!strokes.length) { say("Paint an area first."); return; }
+    if (!strokes.length) { say(sketchId ? "Draw something first." : "Paint an area first."); return; }
     $("done").disabled = true;
     say("Saving…");
+    if (sketchId) {
+      try {
+        const info = payload(await request("tools/call", { name: "save_sketch", arguments: {
+          sketch_id: sketchId, strokes: written() } }));
+        if (info.error) throw new Error(info.error);
+        say("Drawing saved. Now say in the chat what it is.");
+      } catch (err) {
+        say("Could not save the drawing: " + err.message, true);
+      }
+      $("done").disabled = false;
+      return;
+    }
     try {
       const result = await request("tools/call", { name: "save_mask", arguments: {
         generation_id: generationId, strokes: written() } });

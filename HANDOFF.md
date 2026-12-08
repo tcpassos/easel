@@ -13,7 +13,7 @@ Tem dois usos. Como **plugin do Claude Code**, e como o motor do **chat que dese
 da imagem `tcpassos/comfyui-cloud-chat` (seção 6), onde um LLM local o chama por HTTP.
 As partes:
 
-- um **servidor MCP** em Python (stdio ou HTTP), com onze ferramentas para o agente;
+- um **servidor MCP** em Python (stdio ou HTTP), com doze ferramentas para o agente;
 - duas **skills**: `generate-image` (do pedido à imagem) e `setup-environment`
   (preparar e desligar o ComfyUI, local ou num pod do Runpod).
 
@@ -60,17 +60,18 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         212 testes
+tests/                                         217 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
-### As onze ferramentas
+### As doze ferramentas
 
 | Ferramenta | Para quê |
 |---|---|
 | `get_guide` | Ponto de partida: guia do modelo, tamanhos, parâmetros, tipos de tag |
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
+| `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
 | `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw` ou `upscale` |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
@@ -327,8 +328,28 @@ As imagens geradas pelo plugin instalado ficam em
       Com `size` de outra proporção, a imagem seguida é recortada pelo centro.
     - **Não testado:** pelo chat com o LLM local, e junto com LoRA num ComfyUI de
       verdade. Krea 2 não tem controle declarado (o único que existe pede custom node).
-    - Próximos passos pensados, não aprovados: rabisco desenhado no chat; profundidade
+    - Próximos passos pensados, não aprovados: profundidade
       e pose (pedem `comfyui_controlnet_aux`); profundidade no Krea 2.
+
+29. **Rabisco desenhado no chat (ControlNet, passo 2)** (mesmo ramo; **escrito, com
+    testes e com a página testada em navegador com um hospedeiro simulado; ainda não
+    rodado num ComfyUI de verdade nem no Open WebUI**).
+    - Ferramenta `sketch(size?, package?)`: abre a mesma página MCP App do pincel, em
+      modo folha em branco (caneta fina, borracha, Clear, Done), na proporção do
+      tamanho pedido. Devolve um `sketch_id`.
+    - A página manda os traços como texto para `save_sketch` (só a página a vê). O
+      easel desenha a imagem (traço escuro em fundo branco, no tamanho do modelo) e a
+      guarda como uma geração de `operation: sketch`, sem prompt.
+    - O `render` segue o rabisco com o mesmo `control: {"generation_id": <sketch_id>}`
+      do passo 28. Quando a imagem seguida é um rabisco, o nó que o pacote marca em
+      `extract` (o Canny, no Anima) fica de fora, e o easel envia o desenho invertido
+      (linhas brancas em preto, como o Canny produziria).
+    - `edit` e `mark_area` recusam um rabisco. Os ids abertos por `sketch` ficam em
+      memória: depois de reiniciar o easel, uma folha antiga não salva mais.
+    - **A medir em pod:** a qualidade com o rabisco direto contra o rabisco passando
+      pelo Canny, a força padrão para rabisco (usa o 0,5 medido com imagens) e a
+      espessura da caneta. **A testar:** a página no Open WebUI e o fluxo pelo LLM local.
+    - Deixado de fora: desenhar por cima de uma imagem já gerada.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS

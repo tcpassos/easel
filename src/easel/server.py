@@ -271,6 +271,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         summary["strength"] = gen.strength
     if gen.control:
         summary["control"] = gen.control
+    if gen.operation == SKETCH:
+        summary["operation"] = SKETCH
     if with_inputs:
         summary["scene"] = gen.scene
         summary["prompt"] = gen.prompt
@@ -422,9 +424,12 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
         raise RenderInputError(
             f"control '{asked['kind']}' needs the file {spec.file} in ComfyUI's "
             f"{spec.folder} folder, and it is not there (check_environment has the link)")
-    data = await asyncio.to_thread(control_mod.fitted, source.images[0], sizes[size])
+    drawing = source.operation == SKETCH
+    data = await asyncio.to_thread(control_mod.drawn if drawing else control_mod.fitted,
+                                   source.images[0], sizes[size])
     name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
-    return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"]),
+    return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"],
+                                                          drawing=drawing),
                   "record": {"control": asked}}
 
 
@@ -696,6 +701,8 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
                      f"Strength defaults to {control.strength:g}; 1 follows every line, 0.3 only "
                      "the rough pose.")
+    lines += ["The user can also draw what to follow: call `sketch`, wait for them to draw,",
+              "and pass the `sketch_id` it returned as that `generation_id`."]
     if len(pkg.controls) > 1:
         lines.append(f"Name one with `kind`; `{next(iter(pkg.controls))}` is used otherwise.")
     return lines
@@ -1073,10 +1080,20 @@ def mask_canvas() -> str:
     return canvas.page()
 
 
-def _done_generation(generation_id: str) -> Generation:
+#: The `operation` of a drawing the user made on the `sketch` page. It is kept like a
+#: generation, so `render` can follow it and `get_generation` can show it.
+SKETCH = "sketch"
+
+
+def _done_generation(generation_id: str, *, editable: bool = False) -> Generation:
     gen = gen_mod.load_generation(settings().generations_dir, canvas.safe_id(generation_id))
     if gen is None:
-        raise canvas.MaskError(f"no generation '{generation_id}'")
+        raise canvas.MaskError(
+            f"no generation '{generation_id}'" + (
+                ": the user has not pressed Done on the drawing yet"
+                if generation_id in _open_sketches else ""))
+    if editable and gen.operation == SKETCH:
+        raise canvas.MaskError("this is a drawing: follow it with `render` and `control`")
     if gen.status != "done" or not gen.images:
         raise canvas.MaskError(f"generation '{generation_id}' has no image yet")
     return gen
@@ -1090,7 +1107,7 @@ def mark_area(generation_id: str) -> CallToolResult:
     an image; then wait for them to say what goes there. The painted area is stored
     with the generation and stays until they paint it again."""
     try:
-        gen = _done_generation(generation_id)
+        gen = _done_generation(generation_id, editable=True)
         if gen.model not in packages():
             raise canvas.MaskError(f"the model '{gen.model}' that made this image is not here")
         package(gen.model).edit("inpaint")
@@ -1138,6 +1155,70 @@ def save_mask(generation_id: str, strokes: str) -> str:
     return json.dumps({"generation_id": gen.id, **stored})
 
 
+#: Ids `sketch` handed out in this run, with the model and size each was opened for.
+_open_sketches: dict[str, tuple[str, str]] = {}
+
+
+@mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
+                "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
+async def sketch(size: str | None = None, package: str | None = None) -> CallToolResult:
+    """Let the user draw what the next image should follow: a pose, a layout, the
+    outline of a thing. Shows a blank sheet in the chat with a pen. Only for models
+    whose guide has "Following an earlier image". Call it, wait for the user to say
+    they are done, then call `render` with `control: {"generation_id": <sketch_id>}`
+    and a prompt that says what the lines are.
+
+    Args:
+        size: The size name the image will be rendered at (see get_guide); the sheet
+            takes its proportions. Omit for the default.
+        package: The model, when get_guide listed more than one.
+    """
+    try:
+        pkg, _ = await active_package(package=package)
+        if not pkg.controls:
+            raise PackageError(f"model '{pkg.name}' cannot follow a drawing")
+        sizes = pkg.operation(gen_mod.OPERATION).sizes
+        size = size or next(iter(sizes))
+        if size not in sizes:
+            raise RenderInputError(f"unknown size '{size}'. Allowed: {', '.join(sizes)}")
+    except (PackageChoice, PackageError, RenderInputError, ComfyError) as exc:
+        return CallToolResult(is_error=True, content=[TextContent(
+            type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
+    sketch_id = gen_mod.new_generation_id()
+    _open_sketches[sketch_id] = (pkg.name, size)
+    width, height = canvas.canvas_size(sizes[size])
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps({
+        "status": "waiting", "sketch_id": sketch_id, "size": size,
+        "width": width, "height": height,
+        "next": "A blank sheet is on screen with a pen. Ask the user to draw and to say "
+                "what the drawing is. When they have, call `render` with this size and "
+                "`control: {\"generation_id\": \"<sketch_id>\"}`.",
+    }))])
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
+def save_sketch(sketch_id: str, strokes: str) -> str:
+    """For the drawing page, not for the assistant: store what the user drew.
+    `strokes` is as for `save_mask`."""
+    cfg = settings()
+    try:
+        opened = _open_sketches.get(canvas.safe_id(sketch_id))
+        if opened is None:
+            raise canvas.MaskError("this sheet is no longer open: ask for a new one")
+        model, size = opened
+        width, height = package(model).operation(gen_mod.OPERATION).sizes[size]
+        image = canvas.draw_sketch(strokes, (width, height))
+        cfg.images_dir.mkdir(parents=True, exist_ok=True)
+        path = cfg.images_dir / f"{sketch_id}.png"
+        image.save(path, format="PNG")
+        gen_mod.save_generation(cfg.generations_dir, Generation(
+            id=sketch_id, model=model, operation=SKETCH, status="done", prompt_id="",
+            prompt="", seed=0, size=size, width=width, height=height, images=[str(path)]))
+    except (canvas.MaskError, PackageError, OSError) as exc:
+        return json.dumps({"error": str(exc)})
+    return json.dumps({"sketch_id": sketch_id, "width": width, "height": height})
+
+
 def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file: Path) -> bytes:
     """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work."""
     if kind == "inpaint":
@@ -1174,7 +1255,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
     """
     cfg = settings()
     try:
-        source = _done_generation(generation_id)
+        source = _done_generation(generation_id, editable=True)
         allowed = None
         if source.model in packages():
             generate = package(source.model).operation(gen_mod.OPERATION)

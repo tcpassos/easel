@@ -9,7 +9,9 @@ one of four values easel fills in: `$model` (the wire being replaced), `$image` 
 earlier image, already at the size of the render), `$file` and `$strength`. The last
 node's first output takes the place of `$model`. How the earlier image becomes what
 the control file expects (an edge detector, say) is part of the piece, so nothing
-here names a node type.
+here names a node type. `extract` names that node: when the image followed is a
+drawing the user made (see the `sketch` tool), it is already lines, so that node is
+left out and what read its output reads the drawing.
 """
 from __future__ import annotations
 
@@ -25,10 +27,13 @@ PLACEHOLDERS = ("$model", "$image", "$file", "$strength")
 REQUIRED = ("$model", "$image")
 
 
-def check_nodes(nodes: dict[str, Any]) -> None:
+def check_nodes(nodes: dict[str, Any], extract: str | None = None) -> None:
     """Raise ValueError unless `nodes` is a piece of workflow `apply` can place."""
     if not nodes:
         raise ValueError("'nodes' is empty")
+    if extract is not None and (extract not in nodes or extract == next(reversed(nodes))):
+        raise ValueError(f"'extract' names a node of 'nodes' other than the last, "
+                         f"not '{extract}'")
     used: set[str] = set()
     for key, node in nodes.items():
         if not isinstance(node, dict) or not isinstance(node.get("class_type"), str):
@@ -88,22 +93,39 @@ def fitted(image_path: str, size: tuple[int, int]) -> bytes:
         return buffer.getvalue()
 
 
-def apply(graph: dict, control: Any, image_name: str, strength: float) -> None:
+def drawn(image_path: str, size: tuple[int, int]) -> bytes:
+    """A drawing (dark lines on white) at `size`, as the white lines on black an edge
+    detector would have made of a picture."""
+    with Image.open(image_path) as img:
+        buffer = io.BytesIO()
+        lines = ImageOps.invert(ImageOps.fit(img.convert("L"), size, Image.Resampling.LANCZOS))
+        lines.convert("RGB").save(buffer, format="PNG")
+        return buffer.getvalue()
+
+
+def apply(graph: dict, control: Any, image_name: str, strength: float, *,
+          drawing: bool = False) -> None:
     """Put the control's nodes on the model wire of the filled graph, in place,
-    following the uploaded image `image_name`."""
+    following the uploaded image `image_name`. With `drawing`, that image is lines
+    already and the control's `extract` node is left out."""
     node_id, input_name = library.require_wire(graph, control.into)
     numeric = [int(key) for key in graph if str(key).isdigit()]
     first = max(numeric, default=0) + 1
     load = str(first)
     graph[load] = {"class_type": "LoadImage", "inputs": {"image": image_name}}
-    ids = {key: str(first + 1 + index) for index, key in enumerate(control.nodes)}
+    skipped = control.extract if drawing else None
+    placed = [key for key in control.nodes if key != skipped]
+    ids = {key: str(first + 1 + index) for index, key in enumerate(placed)}
     filled = {"$model": graph[node_id]["inputs"][input_name], "$image": [load, 0],
               "$file": control.file, "$strength": strength}
-    for key, node in control.nodes.items():
+    for key in placed:
+        node = control.nodes[key]
         inputs = {}
         for name, value in (node.get("inputs") or {}).items():
             if isinstance(value, str) and value in filled:
                 value = filled[value]
+            elif slots.is_link(value) and value[0] == skipped:
+                value = filled["$image"]
             elif slots.is_link(value) and value[0] in ids:
                 value = [ids[value[0]], value[1]]
             inputs[name] = value

@@ -131,6 +131,11 @@ def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str)
             "painted_percent": round(100 * painted / (size[0] * size[1]), 1)}
 
 
+def draw_sketch(strokes: str, size: tuple[int, int]) -> Image.Image:
+    """The page's pen strokes as a drawing of `size`: dark lines on white."""
+    return Image.eval(draw_mask(strokes, size), lambda v: 255 - v).convert("RGB")
+
+
 #: `soft_mask` works on a copy this small on its short side: growing a mask costs
 #: time with the area, and a blurred edge loses nothing by being made small.
 SOFT_WORK_SIDE = 448

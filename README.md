@@ -67,6 +67,7 @@ changing a package.
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
 | `edit` | Change an earlier image with the model that made it: `inpaint` (repaint an area the user marked), `redraw` (the whole image again, starting from it) or `upscale`. A package lists the ones it has under `operations` |
 | `mark_area` | Show an earlier image in the chat with a brush, for the user to paint the area `inpaint` changes. Needs a chat program that shows MCP Apps (Open WebUI does); `canvas_image` and `save_mask` are that page's own tools, hidden from the assistant |
+| `sketch` | Show a blank sheet in the chat with a pen, for the user to draw what the next image should follow (a pose, a layout). `render` then follows the drawing through `control`. Same page and same requirement as `mark_area`; `save_sketch` is the page's own tool |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
 | `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |

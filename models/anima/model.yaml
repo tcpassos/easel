@@ -104,6 +104,7 @@ controls:
     # lets the prompt change who is in it; from 0.7 up the hair and the ears of the
     # earlier image come along whatever the prompt says.
     strength: 0.5
+    extract: edges        # a drawing made with `sketch` is lines already
     nodes:
       edges:
         class_type: Canny

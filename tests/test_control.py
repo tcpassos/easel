@@ -72,7 +72,7 @@ def _copy(tmp_path, change) -> Path:
     shutil.copytree(MODELS / "anima", root)
     manifest = yaml.safe_load((root / "model.yaml").read_text(encoding="utf-8"))
     change(manifest["controls"]["lines"])
-    (root / "model.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    (root / "model.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
     return root
 
 
@@ -135,3 +135,61 @@ async def test_a_missing_file_is_said_before_anything_is_sent(world, monkeypatch
 async def test_an_image_that_does_not_exist_is_refused(world):  # noqa: F811
     summary = _summary(await server.render("p", control={"generation_id": "20260101-000000-ffff"}))
     assert summary["status"] == "error" and "no generation" in summary["error"]
+
+
+def test_a_drawing_goes_in_without_the_edge_detector():
+    pkg = load_package(MODELS / "anima")
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    control.apply(graph, pkg.controls["lines"], "easel-x.png", 0.5, drawing=True)
+    nodes = _by_type(graph)
+    assert "Canny" not in nodes
+    applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
+    assert applied["class_type"] == "AnimaLLLiteApply"
+    assert graph[applied["inputs"]["image"][0]]["class_type"] == "LoadImage"
+
+
+@pytest.mark.parametrize("extract", ["nope", "apply"])
+def test_extract_names_a_node_that_can_be_left_out(tmp_path, extract):
+    with pytest.raises(PackageError, match="extract"):
+        load_package(_copy(tmp_path, lambda c: c.update(extract=extract)))
+
+
+STROKES = "5:100,100 400,600 600,300"
+
+
+@pytest.mark.asyncio
+async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F811
+    fake, cfg, _ = world
+    opened = json.loads((await server.sketch(size="landscape")).content[0].text)
+    assert opened["status"] == "waiting" and (opened["width"], opened["height"]) == (1024, 796)
+    sketch_id = opened["sketch_id"]
+
+    early = _summary(await server.render("p", control={"generation_id": sketch_id}))
+    assert "not pressed Done" in early["error"]
+
+    saved = json.loads(server.save_sketch(sketch_id, STROKES))
+    assert (saved["width"], saved["height"]) == (1152, 896)
+    stored = _summary(await server.get_generation(sketch_id))
+    assert stored["operation"] == "sketch" and stored["status"] == "done"
+    from PIL import Image
+    with Image.open(stored["image_path"]) as img:      # dark lines on white, as drawn
+        assert img.size == (1152, 896) and img.getpixel((5, 5)) == (255, 255, 255)
+        assert img.getpixel((112, 112))[0] < 50
+
+    summary = _summary(await server.render("1girl", control={"generation_id": sketch_id}))
+    assert summary["status"] == "done" and summary["size"] == "landscape"
+    assert "Canny" not in _by_type(fake.submitted[0])
+    sent = fake.uploaded[0]                             # white lines on black for the model
+    assert sent.size == (1152, 896) and sent.getpixel((5, 5)) == (0, 0, 0)
+
+    refused = _summary(await server.edit(sketch_id, "redraw"))
+    assert "this is a drawing" in refused["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_sheet_easel_did_not_open_is_not_saved(world):  # noqa: F811
+    _, _, source = world
+    assert "no longer open" in json.loads(server.save_sketch(source.id, STROKES))["error"]
+    assert "nothing is painted" in json.loads(server.save_sketch(
+        json.loads((await server.sketch()).content[0].text)["sketch_id"], ""))["error"]
+    assert (await server.sketch(size="huge")).is_error

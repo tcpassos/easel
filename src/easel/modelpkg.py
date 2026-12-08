@@ -170,6 +170,9 @@ class Control(BaseModel):
     #: How strongly the image is followed when the caller does not say.
     strength: float = Field(gt=0, le=2, default=1.0)
     nodes: dict[str, dict[str, Any]]
+    #: The node of `nodes` that turns a picture into what the file expects. It is
+    #: left out when the image followed is a drawing. Omit when there is none.
+    extract: str | None = None
     into: WireTarget = WireTarget(class_type="KSampler", input="model")
 
     @model_validator(mode="after")
@@ -178,7 +181,7 @@ class Control(BaseModel):
             raise ValueError(f"folder '{self.folder}' must be a single ComfyUI model-folder name")
         if not self.file or any(part in ("", ".", "..") for part in self.file.replace("\\", "/").split("/")):
             raise ValueError("file must be a name ComfyUI lists, not a path")
-        control_mod.check_nodes(self.nodes)
+        control_mod.check_nodes(self.nodes, self.extract)
         return self
 
 
