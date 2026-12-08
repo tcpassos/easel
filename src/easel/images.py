@@ -37,7 +37,29 @@ def signing_key(token: str) -> bytes:
     return hmac.new(token.encode(), b"easel image urls v1", hashlib.sha256).digest()
 
 
+#: Letters and digits of a signature: none that reads like another (no 0/o, 1/l/i).
+_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
 def sign(name: str, key: bytes) -> str:
+    """A short signature in three groups, like `k3fw-9xqp-m2ta`.
+
+    The URL is copied into the chat by a language model, and a model drops or swaps a
+    character of a long run of hex now and then (seen on a pod: 31 of 32 characters,
+    and the chat showed "Image unavailable"). Twelve characters in groups survive that
+    copy far better, and their ~59 bits are still far out of reach of guessing over
+    HTTP."""
+    number = int.from_bytes(hmac.new(key, name.encode(), hashlib.sha256).digest()[:8], "big")
+    chars = []
+    for _ in range(12):
+        number, index = divmod(number, len(_ALPHABET))
+        chars.append(_ALPHABET[index])
+    return "-".join("".join(chars[i:i + 4]) for i in range(0, 12, 4))
+
+
+def _sign_v1(name: str, key: bytes) -> str:
+    """The signature of URLs handed out before `sign` was shortened. Still accepted,
+    so the images of an older conversation keep showing."""
     return hmac.new(key, name.encode(), hashlib.sha256).hexdigest()[:32]
 
 
@@ -75,7 +97,8 @@ class ImageRoute:
         if self.key:
             query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
             given = (query.get("sig") or [""])[0]
-            if not hmac.compare_digest(given.encode(), sign(name, self.key).encode()):
+            if not any(hmac.compare_digest(given.encode(), good.encode())
+                       for good in (sign(name, self.key), _sign_v1(name, self.key))):
                 return 403, text, b"forbidden"
         path = self.images_dir / name
         if not path.is_file():

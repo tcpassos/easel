@@ -60,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         217 testes
+tests/                                         219 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -356,6 +356,10 @@ As imagens geradas pelo plugin instalado ficam em
       a assinatura do link da imagem com um caractere a menos e o chat mostrou "Image
       unavailable" (o arquivo e o link devolvido pela ferramenta estavam certos).
     - **Não testado:** toque num celular de verdade.
+    - Por causa do "Image unavailable": a assinatura do link de imagem passou de 32
+      caracteres hexadecimais para 12 em três grupos (`?sig=k3fw-9xqp-m2ta`, ~59
+      bits), mais fácil de o LLM copiar inteira. Links antigos continuam válidos.
+      **Não rodado com o LLM**: a troca reduz a chance do erro, não a elimina.
     - Deixado de fora: desenhar por cima de uma imagem já gerada.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos

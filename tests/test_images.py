@@ -69,3 +69,23 @@ async def test_without_a_key_no_signature_is_needed(tmp_path, saved):
         posted = await client.post(f"/images/{saved.name}")
     assert response.status_code == 200
     assert posted.status_code == 405
+
+
+def test_a_signature_is_short_enough_to_be_copied_whole():
+    import re
+    sig = images.sign("20261201-120000-ab12.png", KEY)
+    assert re.fullmatch(r"[a-hj-km-np-z2-9]{4}-[a-hj-km-np-z2-9]{4}-[a-hj-km-np-z2-9]{4}", sig)
+    assert sig != images.sign("20261201-120000-ab13.png", KEY)
+    assert sig != images.sign("20261201-120000-ab12.png", b"another key")
+
+
+@pytest.mark.asyncio
+async def test_a_url_from_before_the_short_signature_still_opens(tmp_path):
+    saved = tmp_path / "20261201-120000-ab12.png"
+    saved.write_bytes(b"png")
+    old = images._sign_v1(saved.name, KEY)
+    assert len(old) == 32
+    transport = httpx.ASGITransport(app=images.ImageRoute(tmp_path, KEY))
+    async with httpx.AsyncClient(transport=transport, base_url="http://easel.test") as client:
+        assert (await client.get(f"/images/{saved.name}", params={"sig": old})).status_code == 200
+        assert (await client.get(f"/images/{saved.name}", params={"sig": old[:-1]})).status_code == 403
