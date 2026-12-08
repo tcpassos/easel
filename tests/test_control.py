@@ -50,7 +50,7 @@ def test_without_a_control_nothing_is_asked_of_the_package():
 @pytest.mark.parametrize("value, message", [
     ("x", "an object"),
     ({"generation_id": "x", "image": "y"}, "unknown field"),
-    ({"generation_id": "x", "kind": "depth"}, "unknown kind 'depth'. This model has: lines"),
+    ({"generation_id": "x", "kind": "pose"}, "unknown kind 'pose'. This model has: lines, depth"),
     ({"kind": "lines"}, "names the image"),
     ({"generation_id": "x", "strength": 0}, "strength"),
     ({"generation_id": "x", "strength": True}, "strength"),
@@ -63,8 +63,11 @@ def test_a_bad_control_is_refused(value, message):
 
 def test_the_first_kind_and_its_strength_are_the_defaults():
     kinds = load_package(MODELS / "anima").controls
-    assert control.parse({"generation_id": "x"}, kinds) == {
-        "kind": "lines", "generation_id": "x", "strength": None}
+    asked = control.parse({"generation_id": "x"}, kinds)
+    assert asked == {"kind": None, "generation_id": "x", "strength": None}
+    assert control.settle(asked, kinds, drawing=False) == {
+        "kind": "lines", "generation_id": "x", "strength": 0.5}
+    assert control.settle(asked, kinds, drawing=True)["strength"] == 1.0
 
 
 def _copy(tmp_path, change) -> Path:
@@ -194,3 +197,37 @@ async def test_a_sheet_easel_did_not_open_is_not_saved(world):  # noqa: F811
     assert "nothing is painted" in json.loads(server.save_sketch(
         json.loads((await server.sketch()).content[0].text)["sketch_id"], ""))["error"]
     assert (await server.sketch(size="huge")).is_error
+
+
+def test_depth_reads_the_picture_with_its_own_model():
+    pkg = load_package(MODELS / "anima")
+    spec = pkg.controls["depth"]
+    assert spec.files() == [("model_patches", "anima-lllite-depth-1.safetensors"),
+                            ("geometry_estimation", "depth_anything_3_small.safetensors")]
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    control.apply(graph, spec, "easel-x.png", 0.7)
+    nodes = _by_type(graph)
+    applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
+    assert graph[applied["inputs"]["image"][0]]["class_type"] == "DA3Render"
+    assert nodes["LoadDA3Model"]["inputs"]["model_name"] == "depth_anything_3_small.safetensors"
+    assert graph[nodes["DA3Inference"]["inputs"]["image"][0]]["class_type"] == "LoadImage"
+
+
+def test_a_drawing_is_followed_by_lines_only():
+    kinds = load_package(MODELS / "anima").controls
+    asked = control.parse({"generation_id": "x", "kind": "depth"}, kinds)
+    with pytest.raises(ValueError, match="'depth' does not follow a drawing; use lines"):
+        control.settle(asked, kinds, drawing=True)
+
+
+@pytest.mark.asyncio
+async def test_depth_needs_both_of_its_files(world, monkeypatch):  # noqa: F811
+    fake, _, source = world
+    summary = _summary(await server.render("p", control={"generation_id": source.id, "kind": "depth"}))
+    assert summary["status"] == "error" and "anima-lllite-depth-1.safetensors" in summary["error"]
+    monkeypatch.setattr(fake, "files", fake.files + ["anima-lllite-depth-1.safetensors"])
+    summary = _summary(await server.render("p", control={"generation_id": source.id, "kind": "depth"}))
+    assert "depth_anything_3_small.safetensors" in summary["error"] and not fake.submitted
+    monkeypatch.setattr(fake, "files", fake.files + ["depth_anything_3_small.safetensors"])
+    summary = _summary(await server.render("p", control={"generation_id": source.id, "kind": "depth"}))
+    assert summary["status"] == "done" and summary["control"]["strength"] == 0.7

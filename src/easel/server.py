@@ -409,8 +409,10 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
                   size: str | None) -> tuple[str, dict[str, Any]]:
     """Upload the image a render is to follow. Returns the size name to render at and
     what `gen_mod.start` needs to put the control in the graph and record it."""
-    spec = pkg.controls[asked["kind"]]
     source = _done_generation(asked["generation_id"])
+    drawing = source.operation == SKETCH
+    asked = control_mod.settle(asked, pkg.controls, drawing=drawing)
+    spec = pkg.controls[asked["kind"]]
     sizes = pkg.operation(gen_mod.OPERATION).sizes
     if size is None:
         # The followed image's own size when this model has it, else the nearest shape.
@@ -419,14 +421,11 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
             sizes, key=lambda name: abs(sizes[name][0] / sizes[name][1] - ratio))
     elif size not in sizes:
         raise RenderInputError(f"unknown size '{size}'. Allowed: {', '.join(sizes)}")
-    files = await client.model_files(spec.folder)
-    if not library.file_installed(files, spec.file):
-        raise RenderInputError(
-            f"control '{asked['kind']}' needs the file {spec.file} in ComfyUI's "
-            f"{spec.folder} folder, and it is not there (check_environment has the link)")
-    drawing = source.operation == SKETCH
-    if asked["strength"] is None:
-        asked = {**asked, "strength": spec.drawing_strength if drawing else spec.strength}
+    for folder, file in spec.files():
+        if not library.file_installed(await client.model_files(folder), file):
+            raise RenderInputError(
+                f"control '{asked['kind']}' needs the file {file} in ComfyUI's {folder} "
+                "folder, and it is not there (check_environment has the link)")
     data = await asyncio.to_thread(control_mod.drawn if drawing else control_mod.fitted,
                                    source.images[0], sizes[size])
     name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
@@ -638,15 +637,16 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
             weight["url"] = urls[spec.default]
         found.append(weight)
     for kind, control in pkg.controls.items():
-        try:
-            files = await client.model_files(control.folder)
-        except ComfyError as exc:
-            return found, str(exc)
-        weight = {"kind": f"control:{kind}", "file": control.file,
-                  "installed": library.file_installed(files, control.file)}
-        if not weight["installed"] and control.file in urls:
-            weight["url"] = urls[control.file]
-        found.append(weight)
+        for folder, file in control.files():
+            try:
+                files = await client.model_files(folder)
+            except ComfyError as exc:
+                return found, str(exc)
+            weight = {"kind": f"control:{kind}", "file": file,
+                      "installed": library.file_installed(files, file)}
+            if not weight["installed"] and file in urls:
+                weight["url"] = urls[file]
+            found.append(weight)
     return found, None
 
 
@@ -688,7 +688,11 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
 
 _CONTROL_HELP = {
     "lines": "keeps the outlines of the earlier image: same pose and composition, "
-             "while the prompt decides the colours, the style and what things are.",
+             "while the prompt decides the colours, the style and what things are. "
+             "1 follows every line, 0.3 only the rough pose.",
+    "depth": "keeps the volumes and where things stand, near and far, and leaves the "
+             "outlines free: the way to put another character or another place in the "
+             "same pose and framing. Raise the strength if the pose is lost.",
 }
 
 
@@ -699,15 +703,18 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
     lines = ["", "## Following an earlier image (`render` with `control`)",
              'Pass `control: {"generation_id": "<the image to follow>"}` to `render`, with a',
              "full prompt for the new image. Omit `size` to keep that image's proportions."]
+    if len(pkg.controls) > 1:
+        lines.append(f'Add `"kind"` to choose how it is followed; `{next(iter(pkg.controls))}` '
+                     "is used otherwise.")
     for kind, control in pkg.controls.items():
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
-                     f"Strength defaults to {control.strength:g}; 1 follows every line, 0.3 only "
-                     "the rough pose.")
-    lines += ["The user can also draw what to follow: call `sketch`, wait for them to draw,",
-              "and pass the `sketch_id` it returned as that `generation_id`. A drawing is",
-              "followed more closely by default; pass `strength` only when the user asks."]
-    if len(pkg.controls) > 1:
-        lines.append(f"Name one with `kind`; `{next(iter(pkg.controls))}` is used otherwise.")
+                     f"Strength defaults to {control.strength:g}.")
+    drawn = [kind for kind, control in pkg.controls.items() if control.drawing_strength is not None]
+    if drawn:
+        lines += ["The user can also draw what to follow: call `sketch`, wait for them to draw,",
+                  "and pass the `sketch_id` it returned as that `generation_id`, with no `kind`.",
+                  "A drawing is followed more closely by default; pass `strength` only when the",
+                  "user asks."]
     return lines
 
 
@@ -1178,7 +1185,7 @@ async def sketch(size: str | None = None, package: str | None = None) -> CallToo
     """
     try:
         pkg, _ = await active_package(package=package)
-        if not pkg.controls:
+        if not any(c.drawing_strength is not None for c in pkg.controls.values()):
             raise PackageError(f"model '{pkg.name}' cannot follow a drawing")
         sizes = pkg.operation(gen_mod.OPERATION).sizes
         size = size or next(iter(sizes))

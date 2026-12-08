@@ -94,6 +94,9 @@ library:
 # Ways a render can follow an earlier image (render's `control`). `nodes` go on the
 # model wire for that one render: `$model`, `$image`, `$file` and `$strength` are
 # filled in by easel, and the last node's output replaces the wire. Core nodes only.
+# The first is the one used when the caller names none.
+# No `pose`: tried on a pod with kohya-ss's pose weight and ComfyUI's SDPose nodes
+# (1.9 GB more), and the image did not take the pose even at strength 1.5.
 controls:
   lines:
     # ControlNet-LLLite for Anima-Base v1.0 by kohya-ss, trained on line art, scribbles
@@ -121,6 +124,49 @@ controls:
           model: $model
           model_patch: [patch, 0]
           image: [edges, 0]
+          strength: $strength
+          start_percent: 0.0
+          end_percent: 1.0
+  depth:
+    # kohya-ss's depth weight (trained on Anima Preview3; it works on v1.0) on a depth
+    # map made by Depth Anything 3, as in Comfy's own "Depth Control to Image" template.
+    # Measured on a pod: the small estimator gives the same result as the large one;
+    # at 0.5 an unusual pose (a squat) is lost, at 0.7 it is kept, and at 1 the outline
+    # of the hair and clothes comes along too. A drawing has no depth: no
+    # drawing_strength.
+    folder: model_patches
+    file: anima-lllite-depth-1.safetensors
+    strength: 0.7
+    needs:
+      - {folder: geometry_estimation, file: depth_anything_3_small.safetensors}
+    nodes:
+      estimator:
+        class_type: LoadDA3Model
+        inputs: {model_name: depth_anything_3_small.safetensors, weight_dtype: default}
+      geometry:
+        class_type: DA3Inference
+        inputs:
+          da3_model: [estimator, 0]
+          image: $image
+          resolution: 504
+          resize_method: upper_bound_resize
+          mode: mono
+      depth:
+        class_type: DA3Render
+        inputs:
+          da3_geometry: [geometry, 0]
+          output: depth
+          output.normalization: v2_style
+          output.apply_sky_clip: false
+      patch:
+        class_type: ModelPatchLoader
+        inputs: {name: $file}
+      apply:
+        class_type: AnimaLLLiteApply
+        inputs:
+          model: $model
+          model_patch: [patch, 0]
+          image: [depth, 0]
           strength: $strength
           start_percent: 0.0
           end_percent: 1.0

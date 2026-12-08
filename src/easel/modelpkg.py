@@ -160,6 +160,25 @@ class LibraryEntry(BaseModel):
         return self
 
 
+def _check_file(folder: str, file: str) -> None:
+    if not folder.isascii() or not all(c.isalnum() or c in "_-" for c in folder):
+        raise ValueError(f"folder '{folder}' must be a single ComfyUI model-folder name")
+    if not file or any(part in ("", ".", "..") for part in file.replace("\\", "/").split("/")):
+        raise ValueError("file must be a name ComfyUI lists, not a path")
+
+
+class ModelFile(BaseModel):
+    """A file in one of ComfyUI's model folders."""
+    model_config = ConfigDict(extra="forbid")
+    folder: str
+    file: str
+
+    @model_validator(mode="after")
+    def _is_a_listed_file(self) -> ModelFile:
+        _check_file(self.folder, self.file)
+        return self
+
+
 class Control(BaseModel):
     """A way to make a new image follow an earlier one (see `render.control`): the
     file that does it and the nodes put on the model wire for a render that asks."""
@@ -169,8 +188,11 @@ class Control(BaseModel):
     file: str
     #: How strongly the image is followed when the caller does not say.
     strength: float = Field(gt=0, le=2, default=1.0)
-    #: The same for a drawing the user made, which has no detail to follow too closely.
-    drawing_strength: float = Field(gt=0, le=2, default=1.0)
+    #: The same for a drawing the user made (see the `sketch` tool), which has no
+    #: detail to follow too closely. Omit for a control that cannot follow a drawing.
+    drawing_strength: float | None = Field(gt=0, le=2, default=None)
+    #: Other files `nodes` name outright: the model that reads the picture, say.
+    needs: list[ModelFile] = Field(default_factory=list)
     nodes: dict[str, dict[str, Any]]
     #: The node of `nodes` that turns a picture into what the file expects. It is
     #: left out when the image followed is a drawing. Omit when there is none.
@@ -179,12 +201,13 @@ class Control(BaseModel):
 
     @model_validator(mode="after")
     def _nodes_can_be_placed(self) -> Control:
-        if not self.folder.isascii() or not all(c.isalnum() or c in "_-" for c in self.folder):
-            raise ValueError(f"folder '{self.folder}' must be a single ComfyUI model-folder name")
-        if not self.file or any(part in ("", ".", "..") for part in self.file.replace("\\", "/").split("/")):
-            raise ValueError("file must be a name ComfyUI lists, not a path")
+        _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes, self.extract)
         return self
+
+    def files(self) -> list[tuple[str, str]]:
+        """Every (folder, file) a render with this control loads."""
+        return [(self.folder, self.file), *((n.folder, n.file) for n in self.needs)]
 
 
 class Requirements(BaseModel):

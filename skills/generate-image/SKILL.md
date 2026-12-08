@@ -195,7 +195,10 @@ the operations `get_guide` lists for the model:
 - **"Same pose, another character" / "this drawing, but in watercolour" / "keep the
   composition and change everything else":** that is a new image that follows the old
   one, not an edit. When `get_guide` has "Following an earlier image", call `render`
-  with a full new prompt and `control: {"generation_id": ...}`. It keeps the outlines,
+  with a full new prompt and `control: {"generation_id": ...}`. When the guide lists
+  more than one `kind`, pick by what should stay: `lines` when the drawing itself
+  should (same outlines, new colours or style), `depth` when only the pose and the
+  framing should (another character, another place). It keeps the outlines,
   so describe a scene that fits them. If the result keeps things the prompt changed
   (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
   to 1.

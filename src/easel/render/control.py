@@ -63,7 +63,8 @@ def check_nodes(nodes: dict[str, Any], extract: str | None = None) -> None:
 def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
     """What a caller passed as `control`, checked: {kind, generation_id, strength}.
     `None` means no control. `kinds` is what the package declares. A strength the
-    caller did not give stays None: the default depends on what is followed."""
+    caller did not give stays None, and so does a kind: the default of each depends
+    on what is followed (see `settle`)."""
     if value is None:
         return None
     if not kinds:
@@ -73,8 +74,8 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
     extra = sorted(set(value) - {"kind", "generation_id", "strength"})
     if extra:
         raise ValueError(f"control: unknown field(s): {', '.join(extra)}")
-    kind = value.get("kind") or next(iter(kinds))
-    if kind not in kinds:
+    kind = value.get("kind")
+    if kind is not None and kind not in kinds:
         raise ValueError(f"control: unknown kind '{kind}'. This model has: {', '.join(kinds)}")
     source = value.get("generation_id")
     if not isinstance(source, str) or not source:
@@ -85,6 +86,23 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
         raise ValueError("control: 'strength' must be above 0 and at most 2")
     return {"kind": kind, "generation_id": source,
             "strength": None if strength is None else float(strength)}
+
+
+def settle(asked: dict[str, Any], kinds: dict[str, Any], *, drawing: bool) -> dict[str, Any]:
+    """`asked` (from `parse`) with the kind and the strength filled in, now that it is
+    known whether the image to follow is a drawing the user made. A drawing is lines:
+    only a control with a `drawing_strength` follows one."""
+    able = {name: spec for name, spec in kinds.items()
+            if not drawing or spec.drawing_strength is not None}
+    kind = asked["kind"] or next(iter(able), None)
+    if kind not in able:
+        raise ValueError(f"control: '{kind}' does not follow a drawing"
+                         + (f"; use {', '.join(able)}" if able else ""))
+    spec = kinds[kind]
+    strength = asked["strength"]
+    if strength is None:
+        strength = spec.drawing_strength if drawing else spec.strength
+    return {**asked, "kind": kind, "strength": strength}
 
 
 def fitted(image_path: str, size: tuple[int, int]) -> bytes:

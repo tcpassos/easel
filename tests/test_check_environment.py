@@ -85,7 +85,7 @@ async def test_a_missing_default_weight_does_not_clear_ready(env):
     client = use([_installed() | {"LoraLoaderModelOnly"}])
 
     async def model_files(folder):
-        assert folder in ("diffusion_models", "model_patches")
+        assert folder in ("diffusion_models", "model_patches", "geometry_estimation")
         return [r"ANIMA\other.safetensors"]
 
     client.model_files = model_files
@@ -94,7 +94,7 @@ async def test_a_missing_default_weight_does_not_clear_ready(env):
     assert report["weights"][0]["file"] == "anima-turbo-v1.1.safetensors"
     assert report["weights"][0]["installed"] is False
     # The file of a control is reported the same way, with where to get it.
-    lines = report["weights"][-1]
+    lines = next(w for w in report["weights"] if w["kind"] == "control:lines")
     assert lines["kind"] == "control:lines" and lines["installed"] is False
     assert lines["url"].endswith("/anima-lllite-any-test-like-v2.safetensors")
     # Its nodes are not among the ones the test ComfyUI has: said apart from `ready`.

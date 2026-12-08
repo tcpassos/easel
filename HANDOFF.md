@@ -60,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         219 testes
+tests/                                         222 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -328,8 +328,7 @@ As imagens geradas pelo plugin instalado ficam em
       Com `size` de outra proporção, a imagem seguida é recortada pelo centro.
     - **Não testado:** pelo chat com o LLM local, e junto com LoRA num ComfyUI de
       verdade. Krea 2 não tem controle declarado (o único que existe pede custom node).
-    - Próximos passos pensados, não aprovados: profundidade
-      e pose (pedem `comfyui_controlnet_aux`); profundidade no Krea 2.
+    - Próximo passo pensado, não aprovado: profundidade no Krea 2 (pede custom node).
 
 29. **Rabisco desenhado no chat (ControlNet, passo 2)** (mesmo ramo, ainda sem merge nem tag).
     - Ferramenta `sketch(size?, package?)`: abre a mesma página MCP App do pincel, em
@@ -361,6 +360,30 @@ As imagens geradas pelo plugin instalado ficam em
       bits), mais fácil de o LLM copiar inteira. Links antigos continuam válidos.
       **Não rodado com o LLM**: a troca reduz a chance do erro, não a elimina.
     - Deixado de fora: desenhar por cima de uma imagem já gerada.
+
+30. **Profundidade (ControlNet, passo 3); pose testada e deixada de fora** (mesmo ramo).
+    - Não foi preciso o `comfyui_controlnet_aux`: o núcleo do ComfyUI tem Depth
+      Anything 3 (`LoadDA3Model`, `DA3Inference`, `DA3Render`) e SDPose
+      (`SDPoseKeypointExtractor`, `SDPoseDrawKeypoints`), e a imagem 0.3.6 já os traz
+      (ComfyUI de 2 de dezembro).
+    - Anima ganhou o controle `depth`: `anima-lllite-depth-1.safetensors` (7,5 MB, da
+      geração Preview3) sobre o mapa do `depth_anything_3_small.safetensors` (137 MB,
+      pasta `geometry_estimation`). É a combinação do template oficial da Comfy. Os
+      dois arquivos estão no `comfyforge.json`.
+    - Um controle agora pode citar outros arquivos (`needs`), e `check_environment` e o
+      erro de arquivo ausente cobrem todos. `drawing_strength` ausente quer dizer que
+      o controle não segue rabisco: um rabisco só vai por `lines`.
+    - **Medido em pod** (RTX A6000, 8 de dezembro, Anima-Turbo): o extrator pequeno deu
+      o mesmo resultado que o de 1,3 GB. Pose simples (dançando) é seguida já em 0,5;
+      uma pose incomum (agachada) se perde em 0,5 e é seguida em 0,7 (ficou o padrão);
+      em 1,0 a silhueta do cabelo e da roupa vem junto. Com `lines` em 0,5 a mesma
+      pose agachada também é seguida, mas o cenário (uma grade) vem junto. Render com
+      profundidade: cerca de 9 s contra 4,3 s, com o LLM carregado na mesma GPU.
+    - **Pose, testada e não incluída:** o SDPose extrai bem o esqueleto de uma pose em
+      pé e erra as pernas na agachada; o peso `anima-lllite-pose-1` não levou a imagem
+      à pose agachada nem em 1,5. Custaria 1,9 GB a mais. O próprio autor o descreve
+      como o mais fraco. Voltar a olhar quando sair um peso de pose para o v1.0.
+    - **Não testado:** `depth` pelo chat com o LLM local (se ele escolhe `kind` bem).
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS

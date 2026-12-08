@@ -17,7 +17,8 @@
         "model"
       ],
       "controls": [
-        "lines"
+        "lines",
+        "depth"
       ],
       "vocabulary": "danbooru",
       "requirements": {
@@ -44,6 +45,14 @@
           {
             "category": "model_patches",
             "url": "https://huggingface.co/kohya-ss/Anima-LLLite/resolve/main/anima-lllite-any-test-like-v2.safetensors"
+          },
+          {
+            "category": "model_patches",
+            "url": "https://huggingface.co/kohya-ss/Anima-LLLite/resolve/main/anima-lllite-depth-1.safetensors"
+          },
+          {
+            "category": "geometry_estimation",
+            "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
           }
         ],
         "workflows": []
