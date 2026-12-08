@@ -425,6 +425,8 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
             f"control '{asked['kind']}' needs the file {spec.file} in ComfyUI's "
             f"{spec.folder} folder, and it is not there (check_environment has the link)")
     drawing = source.operation == SKETCH
+    if asked["strength"] is None:
+        asked = {**asked, "strength": spec.drawing_strength if drawing else spec.strength}
     data = await asyncio.to_thread(control_mod.drawn if drawing else control_mod.fitted,
                                    source.images[0], sizes[size])
     name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
@@ -702,7 +704,8 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
                      f"Strength defaults to {control.strength:g}; 1 follows every line, 0.3 only "
                      "the rough pose.")
     lines += ["The user can also draw what to follow: call `sketch`, wait for them to draw,",
-              "and pass the `sketch_id` it returned as that `generation_id`."]
+              "and pass the `sketch_id` it returned as that `generation_id`. A drawing is",
+              "followed more closely by default; pass `strength` only when the user asks."]
     if len(pkg.controls) > 1:
         lines.append(f"Name one with `kind`; `{next(iter(pkg.controls))}` is used otherwise.")
     return lines

@@ -169,6 +169,8 @@ class Control(BaseModel):
     file: str
     #: How strongly the image is followed when the caller does not say.
     strength: float = Field(gt=0, le=2, default=1.0)
+    #: The same for a drawing the user made, which has no detail to follow too closely.
+    drawing_strength: float = Field(gt=0, le=2, default=1.0)
     nodes: dict[str, dict[str, Any]]
     #: The node of `nodes` that turns a picture into what the file expects. It is
     #: left out when the image followed is a drawing. Omit when there is none.

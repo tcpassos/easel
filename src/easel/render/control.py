@@ -62,7 +62,8 @@ def check_nodes(nodes: dict[str, Any], extract: str | None = None) -> None:
 
 def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
     """What a caller passed as `control`, checked: {kind, generation_id, strength}.
-    `None` means no control. `kinds` is what the package declares."""
+    `None` means no control. `kinds` is what the package declares. A strength the
+    caller did not give stays None: the default depends on what is followed."""
     if value is None:
         return None
     if not kinds:
@@ -78,10 +79,12 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
     source = value.get("generation_id")
     if not isinstance(source, str) or not source:
         raise ValueError("control: 'generation_id' names the image to follow")
-    strength = value.get("strength", kinds[kind].strength)
-    if isinstance(strength, bool) or not isinstance(strength, (int, float)) or not 0 < strength <= 2:
+    strength = value.get("strength")
+    if strength is not None and (isinstance(strength, bool) or not isinstance(strength, (int, float))
+                                 or not 0 < strength <= 2):
         raise ValueError("control: 'strength' must be above 0 and at most 2")
-    return {"kind": kind, "generation_id": source, "strength": float(strength)}
+    return {"kind": kind, "generation_id": source,
+            "strength": None if strength is None else float(strength)}
 
 
 def fitted(image_path: str, size: tuple[int, int]) -> bytes:

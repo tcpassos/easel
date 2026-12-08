@@ -331,9 +331,7 @@ As imagens geradas pelo plugin instalado ficam em
     - Próximos passos pensados, não aprovados: profundidade
       e pose (pedem `comfyui_controlnet_aux`); profundidade no Krea 2.
 
-29. **Rabisco desenhado no chat (ControlNet, passo 2)** (mesmo ramo; **escrito, com
-    testes e com a página testada em navegador com um hospedeiro simulado; ainda não
-    rodado num ComfyUI de verdade nem no Open WebUI**).
+29. **Rabisco desenhado no chat (ControlNet, passo 2)** (mesmo ramo, ainda sem merge nem tag).
     - Ferramenta `sketch(size?, package?)`: abre a mesma página MCP App do pincel, em
       modo folha em branco (caneta fina, borracha, Clear, Done), na proporção do
       tamanho pedido. Devolve um `sketch_id`.
@@ -346,9 +344,18 @@ As imagens geradas pelo plugin instalado ficam em
       (linhas brancas em preto, como o Canny produziria).
     - `edit` e `mark_area` recusam um rabisco. Os ids abertos por `sketch` ficam em
       memória: depois de reiniciar o easel, uma folha antiga não salva mais.
-    - **A medir em pod:** a qualidade com o rabisco direto contra o rabisco passando
-      pelo Canny, a força padrão para rabisco (usa o 0,5 medido com imagens) e a
-      espessura da caneta. **A testar:** a página no Open WebUI e o fluxo pelo LLM local.
+    - **Medido em pod** (RTX A6000, 8 de dezembro, Anima-Turbo): rabisco direto e
+      rabisco passando pelo Canny dão resultado quase igual; ficou o direto. Um boneco
+      de palitos é seguido de 0,5 para cima; um layout (montanha, casa, árvore) só cai
+      no lugar em 1,0, então o rabisco tem padrão próprio (`drawing_strength: 1.0`).
+      Uma forma solta vira o que couber: o círculo da árvore virou uma esfera. 4,3 s
+      por render.
+    - **Pelo chat** (Open WebUI 0.13.5, LLM local): pedido de folha, `sketch` com
+      `size: tall`, desenho com o mouse, Done com a confirmação do Open WebUI, e
+      `render` com o `control` certo. A imagem seguiu a pose. Nesse teste o LLM copiou
+      a assinatura do link da imagem com um caractere a menos e o chat mostrou "Image
+      unavailable" (o arquivo e o link devolvido pela ferramenta estavam certos).
+    - **Não testado:** toque num celular de verdade.
     - Deixado de fora: desenhar por cima de uma imagem já gerada.
 
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos

@@ -104,6 +104,9 @@ controls:
     # lets the prompt change who is in it; from 0.7 up the hair and the ears of the
     # earlier image come along whatever the prompt says.
     strength: 0.5
+    # A drawing: measured on a pod from 0.3 to 1. A figure is followed from 0.5 up; a
+    # layout (a mountain here, a house there) only falls into place at 1.
+    drawing_strength: 1.0
     extract: edges        # a drawing made with `sketch` is lines already
     nodes:
       edges:

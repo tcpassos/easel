@@ -64,7 +64,7 @@ def test_a_bad_control_is_refused(value, message):
 def test_the_first_kind_and_its_strength_are_the_defaults():
     kinds = load_package(MODELS / "anima").controls
     assert control.parse({"generation_id": "x"}, kinds) == {
-        "kind": "lines", "generation_id": "x", "strength": 0.5}
+        "kind": "lines", "generation_id": "x", "strength": None}
 
 
 def _copy(tmp_path, change) -> Path:
@@ -179,6 +179,7 @@ async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F8
     summary = _summary(await server.render("1girl", control={"generation_id": sketch_id}))
     assert summary["status"] == "done" and summary["size"] == "landscape"
     assert "Canny" not in _by_type(fake.submitted[0])
+    assert summary["control"]["strength"] == 1.0        # a drawing's own default
     sent = fake.uploaded[0]                             # white lines on black for the model
     assert sent.size == (1152, 896) and sent.getpixel((5, 5)) == (0, 0, 0)
 
