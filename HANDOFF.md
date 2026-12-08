@@ -49,7 +49,7 @@ a fonte das regras de pose e de roupa.
 ### Estrutura do easel
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.5)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.7)
 .mcp.json                                      registra o easel e o mcp-danbooru para o plugin
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
@@ -154,7 +154,7 @@ As imagens geradas pelo plugin instalado ficam em
 - **Configs publicadas no comfyforge.app**: `https://api.comfyforge.app/c/hKaefp.json` e
   `https://api.comfyforge.app/c/yT9CE0.json` (Anima + Krea 2 nvfp4, expiram em 5 de
   janeiro de 2027); `tWL-OZ` e `hI4KeM` (só o Anima, expiram em 30 de dezembro de 2026).
-- **Saldo do Runpod**: pré-pago, cerca de US$ 12 em 6 de dezembro.
+- **Saldo do Runpod**: pré-pago, cerca de US$ 8 em 8 de dezembro.
 
 ## 5. O que foi feito, em ordem
 
@@ -275,7 +275,7 @@ As imagens geradas pelo plugin instalado ficam em
       1792x1024, cerca de 8,5 GB de VRAM além do LLM, composição coerente. Virou o
       tamanho `large` do pacote. O fp8 não foi medido nesse tamanho.
 
-27. **Editar uma imagem pronta** (ramo `mask-canvas-poc`, ainda sem merge nem tag).
+27. **Editar uma imagem pronta** (versão 0.3.7).
     - O pacote declara `inpaint`, `redraw` e `upscale` em `operations`, ao lado de
       `generate`. Nenhuma tem workflow próprio: são montadas sobre o grafo de
       `generate` com nós do núcleo do ComfyUI (`src/easel/render/edit.py`), nos pontos
@@ -302,7 +302,7 @@ As imagens geradas pelo plugin instalado ficam em
       com o LLM do pod. Em teste, gerou bem, mas não entregou inpaint nem upscale com
       o LLM local.
 
-28. **Seguir uma imagem pronta (ControlNet), passo 1** (mesmo ramo, ainda sem merge nem tag).
+28. **Seguir uma imagem pronta (ControlNet), passo 1** (versão 0.3.7).
     - O pacote declara `controls`. Cada um tem o arquivo (`folder`, `file`), a força
       padrão e um pedaço de workflow (`nodes`) que o easel põe no fio do modelo só no
       render que pede (`src/easel/render/control.py`). Em `nodes`, `$model`, `$image`,
@@ -329,7 +329,7 @@ As imagens geradas pelo plugin instalado ficam em
     - **Não testado:** pelo chat com o LLM local, e junto com LoRA num ComfyUI de
       verdade. Krea 2 não tem controle declarado (o único que existe pede custom node).
 
-29. **Rabisco desenhado no chat (ControlNet, passo 2)** (mesmo ramo, ainda sem merge nem tag).
+29. **Rabisco desenhado no chat (ControlNet, passo 2)** (versão 0.3.7).
     - Ferramenta `sketch(size?, package?)`: abre a mesma página MCP App do pincel, em
       modo folha em branco (caneta fina, borracha, Clear, Done), na proporção do
       tamanho pedido. Devolve um `sketch_id`.
@@ -360,7 +360,7 @@ As imagens geradas pelo plugin instalado ficam em
       **Não rodado com o LLM**: a troca reduz a chance do erro, não a elimina.
     - Deixado de fora: desenhar por cima de uma imagem já gerada.
 
-30. **Profundidade (ControlNet, passo 3); pose testada e deixada de fora** (mesmo ramo).
+30. **Profundidade (ControlNet, passo 3); pose testada e deixada de fora** (versão 0.3.7).
     - Não foi preciso o `comfyui_controlnet_aux`: o núcleo do ComfyUI tem Depth
       Anything 3 (`LoadDA3Model`, `DA3Inference`, `DA3Render`) e SDPose
       (`SDPoseKeypointExtractor`, `SDPoseDrawKeypoints`), e a imagem 0.3.6 já os traz
@@ -387,7 +387,7 @@ As imagens geradas pelo plugin instalado ficam em
 Página com diagramas e as imagens dos testes (privada, desatualizada em relação aos
 passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 
-31. **Profundidade no Krea 2** (mesmo ramo, ainda sem merge nem tag).
+31. **Profundidade no Krea 2** (versão 0.3.7).
     - `models/krea2/model.yaml` ganhou `controls.depth`: o control LoRA
       `depth-control-lora.safetensors` (862 MB, `Patil/Krea-2-depth-controlnet`, pasta
       `loras`, licença comunitária do Krea 2) sobre o mapa do Depth Anything 3 pequeno,
