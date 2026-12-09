@@ -50,7 +50,7 @@ def test_without_a_control_nothing_is_asked_of_the_package():
 @pytest.mark.parametrize("value, message", [
     ("x", "an object"),
     ({"generation_id": "x", "image": "y"}, "unknown field"),
-    ({"generation_id": "x", "kind": "pose"}, "unknown kind 'pose'. This model has: lines, depth"),
+    ({"generation_id": "x", "kind": "nope"}, "unknown kind 'nope'. This model has: lines, depth, pose"),
     ({"kind": "lines"}, "names the image"),
     ({"generation_id": "x", "strength": 0}, "strength"),
     ({"generation_id": "x", "strength": True}, "strength"),
@@ -278,6 +278,20 @@ def test_depth_reads_the_picture_with_its_own_model():
     assert graph[applied["inputs"]["image"][0]]["class_type"] == "DA3Render"
     assert nodes["LoadDA3Model"]["inputs"]["model_name"] == "depth_anything_3_small.safetensors"
     assert graph[nodes["DA3Inference"]["inputs"]["image"][0]]["class_type"] == "LoadImage"
+
+
+def test_anima_pose_hands_the_picture_itself_to_the_adapter():
+    pkg = load_package(MODELS / "anima")
+    spec = pkg.controls["pose"]
+    assert spec.files() == [("loras", "anima-role-ref-kv-v3.1.safetensors")]
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    control.apply(graph, spec, "easel-x.png", 1.0, operation=pkg.operation(gen_mod.OPERATION))
+    nodes = _by_type(graph)
+    applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
+    assert applied["class_type"] == "AnimaRoleRefKVApply"
+    assert graph[applied["inputs"]["pose_image"][0]]["inputs"] == {"image": "easel-x.png"}
+    assert graph[applied["inputs"]["vae"][0]]["class_type"] == "VAELoader"
+    assert "image" not in applied["inputs"]
 
 
 def test_a_drawing_is_followed_by_lines_only():

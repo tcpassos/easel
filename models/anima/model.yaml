@@ -93,10 +93,8 @@ library:
 
 # Ways a render can follow an earlier image (render's `control`). `nodes` go on the
 # model wire for that one render: `$model`, `$image`, `$file` and `$strength` are
-# filled in by easel, and the last node's output replaces the wire. Core nodes only.
-# The first is the one used when the caller names none.
-# No `pose`: tried on a pod with kohya-ss's pose weight and ComfyUI's SDPose nodes
-# (1.9 GB more), and the image did not take the pose even at strength 1.5.
+# filled in by easel, and the last node's output replaces the wire. `lines` and
+# `depth` use core nodes only. The first is the one used when the caller names none.
 controls:
   lines:
     # ControlNet-LLLite for Anima-Base v1.0 by kohya-ss, trained on line art, scribbles
@@ -170,6 +168,34 @@ controls:
           strength: $strength
           start_percent: 0.0
           end_percent: 1.0
+  pose:
+    # A reference adapter for Anima-Base v1.0 by AnticPan (same non-commercial licence
+    # as Anima) that takes a picture of one person as the pose to follow. Its node
+    # comes from the `comfyui` folder of the model's own repository, listed in
+    # comfyforge.json. kohya-ss's pose weight (a skeleton, with ComfyUI's SDPose
+    # nodes) was tried first and did not take a squat even at 1.5; Claquasse's
+    # skeleton control-LoRA took it loosely and drew the sticks at higher strengths.
+    # Measured on a pod (RTX 4090, Anima-Turbo, 10 steps): a squat and a run seen
+    # from the side are followed limb by limb, where depth lost the run even at 1;
+    # the same at 0.6, 1 and 1.5. The adapter's line-art converter (Img2Pose) adds a
+    # step and no gain. A drawing made with `sketch` was not tried: no
+    # drawing_strength.
+    folder: loras
+    file: anima-role-ref-kv-v3.1.safetensors
+    strength: 1.0
+    nodes:
+      apply:
+        class_type: AnimaRoleRefKVApply
+        inputs:
+          model: $model
+          vae: $vae
+          adapter: $file
+          pose_image: $image
+          strength: $strength
+          inject: cond only
+          ref_megapixels: 0.5625
+          sigma: auto
+          backend: native
 
 # Starter prompts for a chat's empty screen.
 suggestions:

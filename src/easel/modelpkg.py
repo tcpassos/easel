@@ -558,8 +558,8 @@ def load_package(root: Path) -> ModelPackage:
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
     if pkg.library and "generate" not in pkg.graphs:
         raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
-    _validate_controls(pkg)
     _validate_edits(pkg)
+    _validate_controls(pkg)
     _validate_variants(pkg)
     return pkg
 

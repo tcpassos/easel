@@ -60,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         226 testes
+tests/                                         227 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -435,6 +435,38 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       referência junto do prompt), se a edição por instrução vier a ser feita.
     - **Não testado:** a variante fp8, pelo chat com o LLM, e os custom nodes instalados
       pelo `provision.sh` a partir do config (no pod foram clonados à mão).
+
+33. **Pose no Anima** (depois da 0.3.7, ainda sem tag).
+    - Pesquisa (Hugging Face e GitHub; Civitai e Reddit não estavam alcançáveis): o
+      `anima-lllite-pose-1` do kohya-ss é de Preview3 e o próprio autor o chama de
+      "soft pose prior"; não há `pose-2`. Alternativas achadas e testadas em pod:
+      o adaptador de referência do AnticPan (`AnticPan/Anima-Role-Ref-KV`, v3.1) e o
+      control-LoRA de esqueleto do Claquasse (`Claquasse/Anima-Control-Pose`). Não
+      testado: o 3D pose do toyxyz (pede um manequim 3D montado à mão).
+    - `models/anima/model.yaml` ganhou `controls.pose`: um nó só,
+      `AnimaRoleRefKVApply`, com a imagem seguida em `pose_image` e o arquivo
+      `anima-role-ref-kv-v3.1.safetensors` (265 MB, pasta `loras`, licença não comercial
+      do Anima). Sem esqueleto e sem o conversor Img2Pose do mesmo autor (um passo a
+      mais, sem ganho no teste).
+    - O nó vem da pasta `comfyui` do repositório do modelo no Hugging Face. O
+      `comfyforge.json` do pacote o lista como `{url, ref, subdir}`; o `provision.sh` do
+      `comfyui-docker` e o comfyforge passaram a aceitar `subdir` (só a pasta é
+      baixada, sem os pesos do repositório, e vira `custom_nodes/<repo>`). **Uma imagem
+      anterior a essa mudança clonaria o repositório inteiro e não carregaria o nó**:
+      a tag do easel e o template só devem apontar para este config depois de a imagem
+      nova estar publicada.
+    - **Medido em pod** (RTX 4090, 9 de dezembro, Anima-Turbo v1.1, 10 passos; grafos
+      diretos e depois `render` pelo easel): pose agachada e corrida de lado seguidas
+      membro a membro, igual em 0,6, 1,0 e 1,5 (padrão 1,0); cerca de 20 s, como o
+      `depth`. O `depth` é menos confiável para pose do que o passo 30 dizia: perdeu a
+      corrida mesmo em 1,0 e, num dos testes, a pose agachada em 0,7. O adaptador não
+      deixa rastro no modelo (render sem controle idêntico antes e depois). O do
+      Claquasse seguiu de forma frouxa e desenhou os palitos em 1,5 e 2,0.
+    - Cuidado nos testes: prompt de personagem de vestido com pose agachada gera
+      enquadramento inadequado; os testes foram refeitos com adultos de roupa completa.
+    - **Não testado:** pelo chat com o LLM, um desenho do `sketch` como guia de pose, e
+      o nó instalado pelo `provision.sh` novo num pod (a função foi testada fora do pod,
+      contra o repositório real).
 
 ## 6. O que falta
 

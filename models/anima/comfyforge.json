@@ -1,6 +1,12 @@
 {
   "schemaVersion": 1,
-  "nodes": [],
+  "nodes": [
+    {
+      "url": "https://huggingface.co/AnticPan/Anima-Role-Ref-KV",
+      "ref": "54fa54cf949b3cba9f07dd015c8da570e406cdba",
+      "subdir": "comfyui"
+    }
+  ],
   "models": [
     {
       "category": "diffusion_models",
@@ -25,6 +31,10 @@
     {
       "category": "geometry_estimation",
       "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
+    },
+    {
+      "category": "loras",
+      "url": "https://huggingface.co/AnticPan/Anima-Role-Ref-KV/resolve/main/comfy/anima-role-ref-kv-v3.1.safetensors"
     }
   ],
   "workflows": []
