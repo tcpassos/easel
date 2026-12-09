@@ -4,6 +4,10 @@
     {
       "url": "https://github.com/facok/comfyui-krea2-controlnet",
       "ref": "79ebfd3bd80d2180b334dd7ce57f3c9ddaa0848f"
+    },
+    {
+      "url": "https://github.com/ostris/comfyui-krea2-ostris-edit",
+      "ref": "7756566160c4a1b24bb1bd9f0ff3ced1a83d7547"
     }
   ],
   "models": [
@@ -26,6 +30,14 @@
     {
       "category": "geometry_estimation",
       "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
+    },
+    {
+      "category": "loras",
+      "url": "https://huggingface.co/thedeoxen/Krea-2-pose-controlnet/resolve/main/krea2_turbo_openpose_controlnet.safetensors"
+    },
+    {
+      "category": "checkpoints",
+      "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors"
     }
   ],
   "workflows": []

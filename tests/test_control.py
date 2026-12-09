@@ -101,7 +101,7 @@ def test_krea2_depth_encodes_the_map_with_the_vae_and_the_latent_of_the_workflow
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
                                    params={"loras": [{"name": "a.safetensors"}]})
     control.apply(graph, spec, "easel-x.png", 0.6,
-                  anchors=pkg.operation(gen_mod.OPERATION).anchors)
+                  operation=pkg.operation(gen_mod.OPERATION))
     nodes = _by_type(graph)
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
     assert applied["class_type"] == "Krea2ControlApply"
@@ -113,6 +113,44 @@ def test_krea2_depth_encodes_the_map_with_the_vae_and_the_latent_of_the_workflow
     assert graph[encode["inputs"]["vae"][0]]["class_type"] == "VAELoader"
     assert encode["inputs"]["latent"] == nodes["KSampler"]["inputs"]["latent_image"]
     assert graph[encode["inputs"]["control_image"][0]]["class_type"] == "DA3Render"
+
+
+def test_krea2_pose_goes_in_through_the_prompt_as_well_as_the_model():
+    pkg = load_package(MODELS / "krea2")
+    spec = pkg.controls["pose"]
+    graph, _ = gen_mod.build_graph(pkg, prompt="a knight", seed=1,
+                                   params={"loras": [{"name": "a.safetensors"}]})
+    control.apply(graph, spec, "easel-x.png", 1.0, operation=pkg.operation(gen_mod.OPERATION))
+    nodes = _by_type(graph)
+    sampler = nodes["KSampler"]["inputs"]
+    lora = graph[sampler["model"][0]]
+    assert lora["inputs"]["lora_name"] == "krea2_turbo_openpose_controlnet.safetensors"
+    patch = graph[lora["inputs"]["model"][0]]
+    assert patch["class_type"] == "Krea2OstrisEditModelPatch" and patch["inputs"]["kv_cache"] is True
+    assert graph[patch["inputs"]["model"][0]]["inputs"]["lora_name"] == "a.safetensors"
+    reference = graph[sampler["positive"][0]]
+    assert reference["class_type"] == "FluxKontextMultiReferenceLatentMethod"
+    assert nodes["ConditioningZeroOut"]["inputs"]["conditioning"] == sampler["positive"]
+    encode = nodes["TextEncodeKrea2OstrisEdit"]["inputs"]
+    assert encode["prompt"] == "a knight"
+    assert graph[encode["clip"][0]]["class_type"] == "CLIPLoader"
+    assert graph[encode["vae"][0]]["class_type"] == "VAELoader"
+    assert graph[encode["image1"][0]]["class_type"] == "SDPoseDrawKeypoints"
+    assert nodes["SDPoseKeypointExtractor"]["inputs"]["image"][0] in graph
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda c: c["also"][0].update(node="nope"), "'also' names a node"),
+    (lambda c: c["also"][0]["into"].update(class_type="Nope"), "control 'pose'"),
+])
+def test_a_wire_replaced_along_with_the_model_has_to_exist(tmp_path, change, message):
+    root = tmp_path / "krea2"
+    shutil.copytree(MODELS / "krea2", root)
+    manifest = yaml.safe_load((root / "model.yaml").read_text(encoding="utf-8"))
+    change(manifest["controls"]["pose"])
+    (root / "model.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackageError, match=message):
+        load_package(root)
 
 
 def test_a_control_that_reads_the_vae_needs_the_workflow_to_have_one(tmp_path):

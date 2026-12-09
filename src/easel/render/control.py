@@ -6,14 +6,17 @@ that asks for it. With no control asked for, the graph is unchanged.
 
 In `nodes`, an input may be a link to another node of the piece (`[key, output]`) or
 one of the values easel fills in: `$model` (the wire being replaced), `$image` (the
-earlier image, already at the size of the render), `$file`, `$strength`, and for a
-control that encodes the image itself `$vae` and `$latent` (the VAE and the empty
-latent of the workflow, found through the `anchors` of `generate`). The last
-node's first output takes the place of `$model`. How the earlier image becomes what
-the control file expects (an edge detector, say) is part of the piece, so nothing
-here names a node type. `extract` names that node: when the image followed is a
-drawing the user made (see the `sketch` tool), it is already lines, so that node is
-left out and what read its output reads the drawing.
+earlier image, already at the size of the render), `$file`, `$strength`, and what the
+piece reads off the workflow: `$vae` and `$latent` (the VAE and the empty latent,
+found through the `anchors` of `generate`), `$prompt` and `$clip` (the text of the
+prompt and the text encoder, found through its `positive` slot). The last node's
+first output takes the place of `$model`. A control that works through the prompt
+too names under `also` the other wires it replaces, each with the node of the piece
+that feeds it. How the earlier image becomes what the control file expects (an edge
+detector, say) is part of the piece, so nothing here names a node type. `extract`
+names that node: when the image followed is a drawing the user made (see the
+`sketch` tool), it is already lines, so that node is left out and what read its
+output reads the drawing.
 """
 from __future__ import annotations
 
@@ -24,7 +27,10 @@ from PIL import Image, ImageOps
 
 from easel.render import library, slots
 
-PLACEHOLDERS = ("$model", "$image", "$file", "$strength", "$vae", "$latent")
+PLACEHOLDERS = ("$model", "$image", "$file", "$strength", "$vae", "$latent",
+                "$prompt", "$clip")
+#: The ones read off the node that holds the prompt (the `positive` slot).
+PROMPTED = ("$prompt", "$clip")
 #: The ones read off the workflow through an anchor of the `generate` operation.
 ANCHORED = {"$vae": "vae", "$latent": "latent"}
 #: The ones a piece has to use: it replaces the model wire, and it follows the image.
@@ -66,9 +72,34 @@ def check_nodes(nodes: dict[str, Any], extract: str | None = None) -> None:
 
 def anchored(nodes: dict[str, Any]) -> list[str]:
     """The anchors (`vae`, `latent`) the piece reads a wire from."""
-    used = {value for node in nodes.values() for value in (node.get("inputs") or {}).values()
-            if isinstance(value, str)}
+    used = _used(nodes)
     return [anchor for name, anchor in ANCHORED.items() if name in used]
+
+
+def _used(nodes: dict[str, Any]) -> set[str]:
+    return {value for node in nodes.values() for value in (node.get("inputs") or {}).values()
+            if isinstance(value, str)}
+
+
+def prompt_wires(graph: dict, operation: Any) -> dict[str, Any]:
+    """`$prompt` and `$clip` for this graph: the text in the `positive` slot of the
+    operation and the wire into the `clip` input of the node that holds it."""
+    node_id, input_name = slots.resolve(graph, "positive", operation.slots["positive"])[0]
+    inputs = graph[node_id]["inputs"]
+    if not slots.is_link(inputs.get("clip")):
+        raise slots.SlotError(f"node '{node_id}' holds the prompt and has no 'clip' wire")
+    return {"$prompt": inputs[input_name], "$clip": inputs["clip"]}
+
+
+def check_wires(graph: dict, control: Any, operation: Any) -> None:
+    """Raise SlotError unless the workflow has every wire the control reads or replaces."""
+    library.require_wire(graph, control.into)
+    for anchor in anchored(control.nodes):
+        library.require_wire(graph, getattr(operation.anchors, anchor))
+    if _used(control.nodes) & set(PROMPTED):
+        prompt_wires(graph, operation)
+    for extra in control.also:
+        library.require_wire(graph, extra.into)
 
 
 def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
@@ -136,11 +167,11 @@ def drawn(image_path: str, size: tuple[int, int]) -> bytes:
 
 
 def apply(graph: dict, control: Any, image_name: str, strength: float, *,
-          drawing: bool = False, anchors: Any = None) -> None:
+          drawing: bool = False, operation: Any = None) -> None:
     """Put the control's nodes on the model wire of the filled graph, in place,
     following the uploaded image `image_name`. With `drawing`, that image is lines
-    already and the control's `extract` node is left out. `anchors` are those of the
-    `generate` operation, for a piece that uses `$vae` or `$latent`."""
+    already and the control's `extract` node is left out. `operation` is the
+    `generate` one, for a piece that reads the workflow (`$vae`, `$prompt`...)."""
     node_id, input_name = library.require_wire(graph, control.into)
     numeric = [int(key) for key in graph if str(key).isdigit()]
     first = max(numeric, default=0) + 1
@@ -153,8 +184,10 @@ def apply(graph: dict, control: Any, image_name: str, strength: float, *,
               "$file": control.file, "$strength": strength}
     for name, anchor in ANCHORED.items():
         if anchor in anchored(control.nodes):
-            at, wired = library.require_wire(graph, getattr(anchors, anchor))
+            at, wired = library.require_wire(graph, getattr(operation.anchors, anchor))
             filled[name] = graph[at]["inputs"][wired]
+    if _used(control.nodes) & set(PROMPTED):
+        filled.update(prompt_wires(graph, operation))
     for key in placed:
         node = control.nodes[key]
         inputs = {}
@@ -169,3 +202,6 @@ def apply(graph: dict, control: Any, image_name: str, strength: float, *,
         graph[ids[key]] = {"class_type": node["class_type"],
                            "_meta": {"title": node["class_type"]}, "inputs": inputs}
     graph[node_id]["inputs"][input_name] = [ids[next(reversed(control.nodes))], 0]
+    for extra in control.also:
+        at, wired = library.require_wire(graph, extra.into)
+        graph[at]["inputs"][wired] = [ids[extra.node], extra.output]

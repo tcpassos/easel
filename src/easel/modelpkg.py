@@ -179,6 +179,15 @@ class ModelFile(BaseModel):
         return self
 
 
+class AlsoWire(BaseModel):
+    """Another wire of the workflow a control replaces, and the node of its piece
+    whose output goes there."""
+    model_config = ConfigDict(extra="forbid")
+    node: str
+    output: int = Field(ge=0, default=0)
+    into: WireTarget
+
+
 class Control(BaseModel):
     """A way to make a new image follow an earlier one (see `render.control`): the
     file that does it and the nodes put on the model wire for a render that asks."""
@@ -198,11 +207,18 @@ class Control(BaseModel):
     #: left out when the image followed is a drawing. Omit when there is none.
     extract: str | None = None
     into: WireTarget = WireTarget(class_type="KSampler", input="model")
+    #: Other wires replaced along with the model one: the prompt, for a control that
+    #: goes in through the text encoder.
+    also: list[AlsoWire] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _nodes_can_be_placed(self) -> Control:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes, self.extract)
+        for extra in self.also:
+            if extra.node not in self.nodes or extra.node == self.extract:
+                raise ValueError(f"'also' names a node of 'nodes' that is always placed, "
+                                 f"not '{extra.node}'")
         return self
 
     def files(self) -> list[tuple[str, str]]:
@@ -430,8 +446,7 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
 
 
 def _validate_controls(pkg: ModelPackage) -> None:
-    """Each control replaces one wire the `generate` workflow has, and finds there the
-    VAE and the latent it reads."""
+    """Each control finds in the `generate` workflow the wires it replaces and reads."""
     if not pkg.controls:
         return
     op = pkg.operations.get("generate")
@@ -439,9 +454,7 @@ def _validate_controls(pkg: ModelPackage) -> None:
         raise PackageError(f"{pkg.name}: controls need a 'generate' operation")
     for kind, control in pkg.controls.items():
         try:
-            library_mod.require_wire(pkg.graphs["generate"], control.into)
-            for anchor in control_mod.anchored(control.nodes):
-                library_mod.require_wire(pkg.graphs["generate"], getattr(op.anchors, anchor))
+            control_mod.check_wires(pkg.graphs["generate"], control, op)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} control '{kind}': {exc}") from None
 

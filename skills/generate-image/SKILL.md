@@ -197,8 +197,9 @@ the operations `get_guide` lists for the model:
   one, not an edit. When `get_guide` has "Following an earlier image", call `render`
   with a full new prompt and `control: {"generation_id": ...}`. When the guide lists
   more than one `kind`, pick by what should stay: `lines` when the drawing itself
-  should (same outlines, new colours or style), `depth` when only the pose and the
-  framing should (another character, another place). It keeps the outlines,
+  should (same outlines, new colours or style), `pose` when only the pose of one
+  person should, `depth` when the pose and the framing should and there is no `pose`
+  (another character, another place) or when it is the layout of a scene. It keeps the outlines,
   so describe a scene that fits them. If the result keeps things the prompt changed
   (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
   to 1.

@@ -164,6 +164,59 @@ controls:
       apply:
         class_type: Krea2ControlApply
         inputs: {model: [lora, 0], control_latent: [encode, 0]}
+  pose:
+    # A LoRA for Krea 2 Turbo by thedeoxen (Apache 2.0) that takes an OpenPose
+    # skeleton as a reference picture of the prompt. ComfyUI's own SDPose nodes draw
+    # the skeleton; the two Krea2OstrisEdit nodes that hand the picture to the text
+    # encoder and to the model come from
+    # https://github.com/ostris/comfyui-krea2-ostris-edit, listed in comfyforge.json.
+    # `kv_cache` has to be on for this file: off, the picture comes out broken.
+    # Measured on a pod (RTX 4090, Turbo nvfp4, 8 steps): a squat is followed limb by
+    # limb where depth only lowers the figure, in a photo and in a flat illustration,
+    # and the same from 0.6 to 1.3. A leap in a split was drawn wrong by SDPose and
+    # lost; two people come out as one muddled skeleton; at `large` the person is
+    # doubled. A drawing is not a skeleton: no drawing_strength.
+    folder: loras
+    file: krea2_turbo_openpose_controlnet.safetensors
+    strength: 1.0
+    needs:
+      - {folder: checkpoints, file: sdpose_wholebody_fp16.safetensors}
+    nodes:
+      estimator:
+        class_type: CheckpointLoaderSimple
+        inputs: {ckpt_name: sdpose_wholebody_fp16.safetensors}
+      keypoints:
+        class_type: SDPoseKeypointExtractor
+        inputs: {model: [estimator, 0], vae: [estimator, 2], image: $image, batch_size: 16}
+      skeleton:
+        class_type: SDPoseDrawKeypoints
+        inputs:
+          keypoints: [keypoints, 0]
+          draw_body: true
+          draw_hands: true
+          draw_face: true
+          draw_feet: false
+          stick_width: 4
+          face_point_size: 3
+          score_threshold: 0.3
+          draw_head: true
+      encode:
+        class_type: TextEncodeKrea2OstrisEdit
+        inputs: {clip: $clip, prompt: $prompt, vae: $vae, image1: [skeleton, 0]}
+      reference:
+        class_type: FluxKontextMultiReferenceLatentMethod
+        inputs: {conditioning: [encode, 0], reference_latents_method: index_timestep_zero}
+      patch:
+        class_type: Krea2OstrisEditModelPatch
+        inputs: {model: $model, kv_cache: true}
+      lora:
+        class_type: LoraLoaderModelOnly
+        inputs: {model: [patch, 0], lora_name: $file, strength_model: $strength}
+    # The prompt goes in with the skeleton, for the sampler and for the node that
+    # zeroes it into the negative.
+    also:
+      - {node: reference, into: {class_type: KSampler, input: positive}}
+      - {node: reference, into: {class_type: ConditioningZeroOut, input: conditioning}}
 
 # Starter prompts for a chat's empty screen.
 suggestions:

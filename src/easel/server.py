@@ -429,9 +429,9 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
     data = await asyncio.to_thread(control_mod.drawn if drawing else control_mod.fitted,
                                    source.images[0], sizes[size])
     name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
-    anchors = pkg.operation(gen_mod.OPERATION).anchors
+    operation = pkg.operation(gen_mod.OPERATION)
     return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"],
-                                                          drawing=drawing, anchors=anchors),
+                                                          drawing=drawing, operation=operation),
                   "record": {"control": asked}}
 
 
@@ -694,6 +694,10 @@ _CONTROL_HELP = {
     "depth": "keeps the volumes and where things stand, near and far, and leaves the "
              "outlines free: the way to put another character or another place in the "
              "same pose and framing. Raise the strength if the pose is lost.",
+    "pose": "keeps the pose of one person (the position of the body, the limbs, the "
+            "head and the hands) and nothing else: the prompt decides who it is, the "
+            "clothes, the place and the style. Use it, not `depth`, when only the pose "
+            "should stay. The earlier image must show one person clearly.",
 }
 
 

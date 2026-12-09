@@ -60,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
-tests/                                         223 testes
+tests/                                         226 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -409,6 +409,32 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - **Não testado:** a variante fp8, junto com LoRA comum, pelo chat com o LLM, e o
       custom node instalado pelo `provision.sh` a partir do config (no pod de teste foi
       clonado à mão).
+
+32. **Pose no Krea 2** (depois da 0.3.7, ainda sem tag).
+    - `models/krea2/model.yaml` ganhou `controls.pose`: o LoRA
+      `krea2_turbo_openpose_controlnet.safetensors` (228 MB, `thedeoxen/Krea-2-pose-controlnet`,
+      Apache 2.0, pasta `loras`) sobre um esqueleto desenhado pelos nós SDPose do próprio
+      ComfyUI (`sdpose_wholebody_fp16.safetensors`, 1,9 GB, pasta `checkpoints`). O
+      esqueleto entra como imagem de referência do prompt, pelos dois nós do custom node
+      `ostris/comfyui-krea2-ostris-edit` (um arquivo Python, sem dependências), posto na
+      lista `nodes` dos dois `comfyforge*.json`, fixado no commit `7756566`. `kv_cache`
+      tem de ficar ligado: desligado, a imagem sai destruída.
+    - No easel, um controle pode ler `$prompt` e `$clip` (o texto e o codificador, achados
+      pelo slot `positive`) e trocar outros fios além do do modelo (`also`): aqui, o
+      positivo do sampler e a entrada do nó que zera o negativo.
+    - **Medido em pod** (RTX 4090, 9 de dezembro, Turbo nvfp4, 8 passos; grafos diretos e
+      depois `render` pelo easel): a pose agachada é seguida membro a membro, em foto e em
+      ilustração chapada, igual de 0,6 a 1,3 (padrão 1,0); o `depth` só abaixa a figura.
+      Pico de 10,4 GB de VRAM. Um salto em espacate foi desenhado errado pelo SDPose e se
+      perdeu; duas pessoas viram um esqueleto só; em `large` a pessoa sai duplicada; com
+      `size` de outra proporção o recorte pelo centro corta o esqueleto.
+    - Testado e deixado de fora: `tori29umai/krea2-controlnet` (`krea2-anythng`, silhueta).
+      Com uma foto como entrada devolve a própria foto recolorida. Pode servir para um
+      rascunho colorido desenhado; isso não foi testado.
+    - O custom node do ostris é o caminho para LoRAs de edição do Krea 2 (imagem de
+      referência junto do prompt), se a edição por instrução vier a ser feita.
+    - **Não testado:** a variante fp8, pelo chat com o LLM, e os custom nodes instalados
+      pelo `provision.sh` a partir do config (no pod foram clonados à mão).
 
 ## 6. O que falta
 
