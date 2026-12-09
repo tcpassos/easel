@@ -1266,7 +1266,10 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         negative_prompt: As for `render`. Omit to keep the image's own.
         seed: Omit for a fresh random seed.
         strength: How much is redone, above 0 and up to 1. Omit for the model's
-            default. Lower stays closer to the image; 1 replaces it.
+            default. Lower stays closer to the image; 1 replaces it. For `inpaint`,
+            pass 0.8 when the new thing goes onto something in the marked area that
+            has to stay as it is (a hat on a head: the ears stay); omit it when the
+            new thing goes where there was nothing, or replaces what was there.
         params: Overrides for the params the image was made with.
 
     Returns the same as `render`: a new generation with its own id. The earlier image

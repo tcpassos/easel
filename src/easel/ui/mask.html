@@ -27,6 +27,17 @@
   button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
   label { display: flex; align-items: center; gap: 6px; }
+  /* The brush, drawn at its real size where the pointer is. */
+  #ring { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none;
+          box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #000;
+          will-change: transform; }
+  #stage.ringed #paint { cursor: none; }
+  /* Taking the whole window, where the chat program allows it. */
+  body.full { height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; }
+  body.full #stage { align-self: center; }
+  body.full #stage { width: min(100%, calc((100vh - 110px) * var(--ratio, 1)));
+                     max-width: none !important; }
+  body.full #stage img, body.full #stage.sheet #paint { width: 100%; height: auto; }
   #status { margin-top: 6px; min-height: 1.4em; }
   #status.error { color: #dc2626; }
 </style>
@@ -36,12 +47,15 @@
   <button id="brush" aria-pressed="true">Brush</button>
   <button id="eraser" aria-pressed="false">Eraser</button>
   <label id="sizing">Size <input id="size" type="range" min="8" max="160" value="48"></label>
+  <button id="undo">Undo</button>
   <button id="clear">Clear</button>
+  <button id="expand" aria-pressed="false" hidden>Full window</button>
   <button id="done" class="primary">Done</button>
 </div>
 <div id="stage" hidden>
   <img id="picture" alt="The image to mark">
   <canvas id="paint"></canvas>
+  <div id="ring" hidden></div>
 </div>
 <div id="status" role="status">Loading the image…</div>
 
@@ -113,6 +127,7 @@
 
   async function show(info, mimeType, data) {
     paint.width = info.width; paint.height = info.height;
+    stage.style.setProperty("--ratio", info.width / info.height);
     // The brush is sized against the picture, so it is as easy to use on a phone,
     // where the picture is shown small, as on a large screen.
     const size = $("size");
@@ -150,6 +165,7 @@
     loaded = true;
     sketchId = info.sketch_id;
     paint.width = info.width; paint.height = info.height;
+    stage.style.setProperty("--ratio", info.width / info.height);
     stage.classList.add("sheet"); picture.hidden = true;
     stage.style.maxWidth = info.width + "px";
     $("sizing").hidden = true; $("brush").textContent = "Pen";
@@ -176,10 +192,10 @@
     return { x: (event.clientX - box.left) * paint.width / box.width,
              y: (event.clientY - box.top) * paint.height / box.height };
   }
-  function stroke(from, to) {
-    ctx.globalCompositeOperation = erasing ? "destination-out" : "source-over";
+  function stroke(from, to, size = width(), erase = erasing) {
+    ctx.globalCompositeOperation = erase ? "destination-out" : "source-over";
     ctx.strokeStyle = ctx.fillStyle = sketchId ? "#111" : "#ff2d55";
-    ctx.lineWidth = width(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.lineWidth = size; ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.beginPath();
     if (from.x === to.x && from.y === to.y) {   // a tap: a line of no length draws nothing
       ctx.arc(to.x, to.y, ctx.lineWidth / 2, 0, 2 * Math.PI); ctx.fill();
@@ -187,6 +203,32 @@
       ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
     }
   }
+  // The ring follows a mouse or a pen, and a finger while it paints. `at` is a place
+  // on the canvas; without one the ring sits in the middle, to show a new size.
+  const ring = $("ring");
+  let ringTimer = null;
+  function showRing(at) {
+    clearTimeout(ringTimer);
+    const box = paint.getBoundingClientRect();
+    const across = Math.max(4, width() * box.width / paint.width);
+    const x = at ? at.x * box.width / paint.width : box.width / 2;
+    const y = at ? at.y * box.height / paint.height : box.height / 2;
+    ring.style.width = ring.style.height = across + "px";
+    ring.style.transform = "translate(" + (paint.offsetLeft + x - across / 2) + "px,"
+      + (paint.offsetTop + y - across / 2) + "px)";
+    ring.hidden = false;
+  }
+  function hideRing() { ring.hidden = true; stage.classList.remove("ringed"); }
+  paint.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch" && !drawing) return;
+    if (event.pointerType !== "touch") stage.classList.add("ringed");
+    showRing(point(event));
+  });
+  paint.addEventListener("pointerleave", () => { if (!drawing) hideRing(); });
+  $("size").addEventListener("input", () => {
+    showRing(null); ringTimer = setTimeout(hideRing, 900);
+  });
+
   paint.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     if (drawing) return;
@@ -209,6 +251,7 @@
       if (event.pointerId !== finger) return;
       if (drawing && current && last !== current.points[current.points.length - 1]) current.points.push(last);
       drawing = false;
+      if (event.pointerType === "touch" || type !== "pointerup") hideRing();
     });
   }
   function tool(erase) {
@@ -220,6 +263,21 @@
   $("eraser").addEventListener("click", () => tool(true));
   $("clear").addEventListener("click", () => {
     ctx.clearRect(0, 0, paint.width, paint.height); strokes = [];
+  });
+  // Undo takes the last stroke away and draws the others again, in order.
+  function undo() {
+    if (drawing || !strokes.length) return;
+    strokes.pop();
+    ctx.clearRect(0, 0, paint.width, paint.height);
+    for (const s of strokes) {
+      s.points.forEach((p, i) => stroke(s.points[Math.max(0, i - 1)], p, s.size, s.erase));
+    }
+  }
+  $("undo").addEventListener("click", undo);
+  window.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault(); undo();
+    }
   });
   const written = () => strokes.map((s) => s.size + (s.erase ? "e" : "") + ":"
     + s.points.map((p) => Math.round(p.x) + "," + Math.round(p.y)).join(" ")).join(";");
@@ -253,6 +311,24 @@
     $("done").disabled = false;
   });
 
+  // ---- The whole window, offered only by a chat program that says it can. ----
+  let mode = "inline";
+  function shown(now) {
+    mode = now || "inline";
+    document.body.classList.toggle("full", mode === "fullscreen");
+    $("expand").setAttribute("aria-pressed", String(mode === "fullscreen"));
+  }
+  $("expand").addEventListener("click", async () => {
+    try {
+      const answer = await request("ui/request-display-mode",
+        { mode: mode === "fullscreen" ? "inline" : "fullscreen" });
+      shown(answer && answer.mode);
+    } catch (err) { say("Could not change the size: " + err.message, true); }
+  });
+  handlers["ui/notifications/host-context-changed"] = (params) => {
+    if (params.displayMode) shown(params.displayMode);
+  };
+
   // ---- Start: the handshake, then keep the frame as tall as the page. ----
   new ResizeObserver(() => {
     notify("ui/notifications/size-changed", {
@@ -263,8 +339,13 @@
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
     appInfo: { name: "easel mask canvas", version: "0.1.0" },
-    appCapabilities: { availableDisplayModes: ["inline"] },
-  }).then(() => notify("ui/notifications/initialized"))
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+  }).then((result) => {
+    const host = (result && result.hostContext) || {};
+    $("expand").hidden = !(host.availableDisplayModes || []).includes("fullscreen");
+    shown(host.displayMode);
+    notify("ui/notifications/initialized");
+  })
     .catch((err) => say("This chat program did not answer: " + err.message, true));
 })();
 </script>

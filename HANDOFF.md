@@ -468,6 +468,24 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       o nó instalado pelo `provision.sh` novo num pod (a função foi testada fora do pod,
       contra o repositório real).
 
+34. **Editor de pintura e força do inpaint** (depois da 0.3.8, ainda sem tag).
+    - `ui/mask.html`: um círculo do tamanho real do pincel acompanha o ponteiro (e
+      aparece no meio ao mexer no tamanho); botão "Undo" e Ctrl+Z tiram um traço por
+      vez; botão "Full window" pede `fullscreen` ao chat e só aparece quando o chat
+      anuncia esse modo. O Open WebUI 0.13.5 anuncia só `inline` e o iframe dele não
+      permite a tela cheia do navegador, então lá o botão fica oculto. Testado num
+      navegador com um chat simulado; não testado no chat real.
+    - Inpaint com força menor, medido em pod (RTX 4090, uma amostra por caso): um
+      chapéu pintado sobre a cabeça de um coala refaz as orelhas com 1,0 e 0,9 e as
+      mantém com 0,8, 0,7 e 0,6 (Krea 2 nvfp4); no Anima, mantém com 0,8 e 0,7. Um
+      balão num fundo vazio (Krea 2) saiu com 1,0 e 0,7 e não saiu com 0,8. O padrão
+      continua 1,0; a descrição de `edit` e a skill mandam passar 0,8 quando a coisa
+      nova vai sobre algo que deve ficar.
+    - Achado e não usado: `Cierpliwy/krea2-inpaint-edit` (LoRA de inpaint para os nós
+      do ostris; recebe a área em preto, então também não vê o que havia nela) e
+      `conradlocke/krea2-identity-edit` (General Edit V2, edição por instrução; pede
+      o pacote de nós `comfyui-krea2edit` e tem licença não comercial).
+
 ## 6. O que falta
 
 ### Depende de decisão sua

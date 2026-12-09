@@ -186,8 +186,11 @@ the operations `get_guide` lists for the model:
   `mark_area`, ask the user to paint the area and say what goes there, then `edit`
   with `inpaint`. Write the prompt for the whole scene as it should be afterwards,
   not just for the new thing. The repainted thing has to fit inside the painted area:
-  if it came out cut off or too small, say so and ask for a larger area. To change a
-  different area of the same image, call `mark_area` again first.
+  if it came out cut off or too small, say so and ask for a larger area. When the new
+  thing goes onto something in the area that has to stay as it is (a hat on a head,
+  where the ears should not change), pass `strength: 0.8`; leave `strength` out when
+  it goes where there was nothing or replaces what was there. To change a different
+  area of the same image, call `mark_area` again first.
 - **"Keep it, but redo the details" / fix a rough render without losing the
   composition:** `edit` with `redraw`. A lower `strength` stays closer.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
