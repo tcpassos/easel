@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.7`, portas 8080 e 8188, `EASEL_REF=v0.3.8`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.7`, portas 8080 e 8188, `EASEL_REF=v0.3.9`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -469,7 +469,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       o nó instalado pelo `provision.sh` novo num pod (a função foi testada fora do pod,
       contra o repositório real).
 
-34. **Editor de pintura e força do inpaint** (depois da 0.3.8, ainda sem tag).
+34. **Editor de pintura e força do inpaint** (na tag `v0.3.9`).
     - `ui/mask.html`: um círculo do tamanho real do pincel acompanha o ponteiro (e
       aparece no meio ao mexer no tamanho); botão "Undo" e Ctrl+Z tiram um traço por
       vez; botão "Full window" pede `fullscreen` ao chat e só aparece quando o chat
@@ -487,7 +487,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `conradlocke/krea2-identity-edit` (General Edit V2, edição por instrução; pede
       o pacote de nós `comfyui-krea2edit` e tem licença não comercial).
 
-35. **A página passa a ser o mcp-canvas** (ainda sem tag).
+35. **A página passa a ser o mcp-canvas** (tag `v0.3.9`, que o template do chat já usa).
     - `src/easel/ui/mask.html` saiu. O easel depende de `mcp-canvas`, instalado do
       GitHub num commit fixo (`pyproject.toml`, `uv.lock`); para atualizar a página,
       troca-se o commit e roda-se `uv lock`.
@@ -497,7 +497,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - `canvas.py` ficou com o que é do easel: onde a máscara é guardada, a borda suave
       e o arquivo que o ComfyUI lê.
     - Testado: a suíte, e `uv sync --frozen --no-dev` numa cópia limpa, como o pod
-      instala. **Não testado:** num chat real nem num pod.
+      instala. **Não testado:** num chat real nem num pod novo a partir do template.
 
 ## 6. O que falta
 
