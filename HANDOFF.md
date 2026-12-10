@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.14` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.15` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -60,7 +60,7 @@ src/easel/                                     server.py, http.py, settings.py, 
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
 src/easel/canvas.py                            a máscara pintada no chat (a página é o mcp-canvas)
-tests/                                         227 testes
+tests/                                         229 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.14`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.15`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -593,7 +593,39 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - **Não testado:** o "Done" escondido em nenhum chat real; toque e caneta de
       verdade; o Open WebUI, onde a confirmação pode aparecer em hora inesperada (ao
       rolar o chat com o mouse sobre a página, depois de desenhar). Limpar a folha
-      não chega ao easel: o que foi salvo antes continua valendo.
+      não chega ao easel: o que foi salvo antes continua valendo. (O Open WebUI e a
+      folha limpa foram resolvidos no passo 41.)
+41. **O desenho volta também onde a página não tem armazenamento** (tag `v0.3.15`,
+    que o template do chat já usa; mcp-canvas `d08d719`, easel `313d353`).
+    - Teste da `v0.3.14` no Open WebUI 0.14.0 (pod, LLM local): o "Done" fica
+      escondido com mouse; desenhar e rolar sobre a página não pedem nada; levar o
+      mouse à caixa de mensagem abre uma janela "Tool call" do Open WebUI, e
+      confirmando o desenho é salvo e o `edit` com `inpaint` usa a área; sair de novo
+      sem mudar nada não pede nada. O desenho guardado no navegador **não** funciona
+      lá: a página não recebe armazenamento (`localStorage` dá `SecurityError`).
+    - Medido no mesmo pod: o Open WebUI manda à página as mesmas mensagens ao abrir
+      e ao recarregar a conversa (o resultado original da ferramenta), então a página
+      não sabe que é uma volta; e deixa a página ler um recurso do servidor
+      (`resources/read`) **sem** janela de confirmação, que só aparece em chamada de
+      ferramenta.
+    - Por isso: `save_mask` e `save_sketch` guardam o texto dos traços em
+      `data/strokes/<id>.txt`; o recurso `easel://strokes/{sheet_id}` devolve esse
+      texto (vazio quando não há); `mark_area` e `sketch` põem o endereço na
+      configuração (`strokesResource`). A página usa primeiro o que o navegador
+      guardou (é o mais novo, salvo ou não) e, sem isso, lê o recurso, quando o chat
+      anuncia `serverResources`.
+    - Folha limpa depois de salva: a página chama a ferramenta de salvar com traços
+      vazios, e o easel apaga a máscara, ou o desenho do `sketch` com a geração dele.
+      Sem isso o desenho apagado voltaria ao reabrir.
+    - **Testado no Open WebUI** (mesmo pod, easel `313d353`), com `mark_area`: abrir
+      não pede nada; salvar pede uma confirmação; recarregar a conversa traz o
+      desenho de volta sem pedir nada; limpar e sair pede uma confirmação e, ao
+      recarregar, a folha continua vazia.
+    - Folhas abertas por uma versão anterior continuam vazias ao recarregar: o
+      resultado guardado na conversa não tem o endereço do recurso.
+    - **Não testado:** o `sketch` no pod (só nos testes); toque e caneta; o Claude
+      Desktop com esta versão, nem se ele deixa a página ler recursos (lá o navegador
+      já guarda o desenho).
 
 ## 6. O que falta
 
