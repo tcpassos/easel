@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.10` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.11` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.10`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.11`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -521,8 +521,22 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       do chat quando ele os envia; acompanha a troca de tema com a página aberta.
     - No easel mudou só o commit fixado do mcp-canvas (`pyproject.toml`, `uv.lock`).
     - Testado: as suítes dos dois repositórios e o playground do mcp-canvas.
-    - **Não testado:** em chat real. Não se sabe que tema e cores o Open WebUI e o
-      Claude Desktop enviam à página.
+    - O teste em chat real está no passo 38.
+
+38. **Tema e sketch testados no Open WebUI; cantos retos** (tag `v0.3.11`, que o
+    template do chat já usa).
+    - Pod novo (RTX A6000, imagem 0.3.8, `EASEL_REF=v0.3.10`), pelo chat com o LLM:
+      - o Open WebUI 0.14.0 informa o tema à página e não envia cores; a página veio
+        escura com o chat escuro num sistema claro, e clara no caso inverso;
+      - `sketch`: a folha abriu, o desenho foi salvo e a imagem gerada o seguiu;
+      - `mark_area` com o laço e `edit` com `inpaint` de novo.
+    - Com o chat claro num sistema escuro, os cantos arredondados da página ficavam
+      pretos: o navegador pinta o fundo do quadro quando o esquema de cores dele e o
+      do chat diferem, e a página não tem como saber. O mcp-canvas (`2b3a9af`) passou
+      a ter cantos retos, com um teste de navegador para isso.
+    - O README do easel ganhou três prints desse pod (`docs/`).
+    - **Não testado:** os cantos retos num chat real; o tema no Claude Desktop (não se
+      sabe se ele envia cores).
 
 ## 6. O que falta
 
