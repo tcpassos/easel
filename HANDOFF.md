@@ -623,9 +623,11 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       recarregar, a folha continua vazia.
     - Folhas abertas por uma versão anterior continuam vazias ao recarregar: o
       resultado guardado na conversa não tem o endereço do recurso.
-    - **Não testado:** o `sketch` no pod (só nos testes); toque e caneta; o Claude
-      Desktop com esta versão, nem se ele deixa a página ler recursos (lá o navegador
-      já guarda o desenho).
+    - Visto pelo usuário no Claude Desktop (tag `v0.3.15`): funciona, com `mark_area`
+      e com `sketch`.
+    - **Não testado:** o `sketch` no Open WebUI com esta versão (só nos testes);
+      toque e caneta; se o Claude Desktop deixa a página ler recursos (lá o navegador
+      já guarda o desenho); limpar a folha no Claude Desktop.
 
 ## 6. O que falta
 
