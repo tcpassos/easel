@@ -582,10 +582,18 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       traço (uma confirmação por traço no Open WebUI); avisar o LLM pelo protocolo (o
       desenho teria de passar pelo modelo); ligar só no Claude (decisão do usuário:
       não engessar a página por um caso).
-    - **Não testado:** em nenhum chat real. No Open WebUI a confirmação pode aparecer
-      em hora inesperada (ao rolar o chat com o mouse sobre a página, depois de
-      desenhar). Limpar a folha não chega ao easel: o que foi salvo antes continua
-      valendo.
+    - Visto pelo usuário no Claude Desktop (tag `v0.3.13`): o desenho é salvo ao levar
+      o mouse para a caixa de mensagem.
+    - Com isso o "Done" saiu da tela para quem usa mouse (mcp-canvas `f90ebe1`): só
+      aparece em tela de toque, depois de um traço com dedo ou caneta, e depois de um
+      salvamento que falhou.
+    - O Claude tem ferramentas para o LLM chamar um widget aberto; a página poderia
+      oferecer uma para o LLM pedir o desenho na hora de gerar. Não foi investigado:
+      serviria de complemento no toque, e só no Claude.
+    - **Não testado:** o "Done" escondido em nenhum chat real; toque e caneta de
+      verdade; o Open WebUI, onde a confirmação pode aparecer em hora inesperada (ao
+      rolar o chat com o mouse sobre a página, depois de desenhar). Limpar a folha
+      não chega ao easel: o que foi salvo antes continua valendo.
 
 ## 6. O que falta
 
