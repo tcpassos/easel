@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.12` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.14` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.12`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.14`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -570,8 +570,8 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `krea2`, tirados dos comentários do pacote; o desenho guardado e o painel no
       Open WebUI; o tema claro no Claude Desktop.
 
-40. **Salvar sem apertar "Done"** (mcp-canvas `0b9e820`; no easel, só o commit fixado
-    e uma mensagem).
+40. **Salvar sem apertar "Done"** (tag `v0.3.14`, que o template do chat já usa; a
+    `v0.3.13` tem o salvamento automático ainda com o botão).
     - O usuário esquecia o "Done" e o assistente trabalhava sobre nada ou sobre um
       desenho anterior. A página agora chama a ferramenta de salvar sozinha quando o
       mouse sai dela e fica fora por 0,7 s: uma vez por mudança, nunca com a folha
