@@ -144,12 +144,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.7`, portas 8080 e 8188, `EASEL_REF=v0.3.9`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.9`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
 - **Docker Hub**: `tcpassos/comfyui-cloud` (`latest`, `cu130` e `bake-v1` com ComfyUI
-  v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.7` (a 0.3.6 mais o `provision.sh` com `subdir`; `latest` e `cu130` da base receberam a mesma camada). As versões
+  v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.8` (a 0.3.7 com Open WebUI 0.14.0; a 0.3.7 é a 0.3.6 mais o `provision.sh` com `subdir`; `latest` e `cu130` da base receberam a mesma camada). As versões
   do chat até 0.3.1 foram publicadas como `tcpassos/easel-stack`, que também guarda as
   tags de teste `0.3.2-rc1` a `rc4`.
 - **Configs publicadas no comfyforge.app**: `https://api.comfyforge.app/c/hKaefp.json` e
@@ -497,7 +497,23 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - `canvas.py` ficou com o que é do easel: onde a máscara é guardada, a borda suave
       e o arquivo que o ComfyUI lê.
     - Testado: a suíte, e `uv sync --frozen --no-dev` numa cópia limpa, como o pod
-      instala. **Não testado:** num chat real nem num pod novo a partir do template.
+      instala. O teste num chat real está no passo 36.
+
+36. **Open WebUI 0.14.0 e imagem do chat 0.3.8.**
+    - `chat/Dockerfile` do `comfyui-docker` instala o Open WebUI 0.14.0; a imagem
+      `tcpassos/comfyui-cloud-chat:0.3.8` é a 0.3.7 com essa troca, e o template do
+      chat aponta para ela.
+    - `provision-webui.py` não mudou: o caminho `/api/v1/configs/tool_servers`
+      continua valendo na 0.14.0 (a tela passou a se chamar "Connectors").
+    - Testado fora da imagem: um banco criado e provisionado na 0.13.5 sobe na 0.14.0
+      com contas, ajustes e conversas (a migração não tem volta; a 0.13.5 não abre
+      mais o volume).
+    - Testado num pod novo com a 0.3.8 (RTX A6000), pelo chat com o LLM: gerar,
+      `mark_area` abrindo a página do mcp-canvas, salvar a área com confirmação do
+      Open WebUI e `edit` com `inpaint`. É o primeiro teste da página nova num chat
+      real; o usuário também a viu abrir no Claude Desktop, com o easel local.
+    - **Não testado:** `sketch` pelo chat, a busca no Civitai, um volume antigo
+      migrando dentro do pod, e se o LLM passa força 0,8 no `edit`.
 
 ## 6. O que falta
 
