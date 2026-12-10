@@ -237,7 +237,7 @@ async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F8
     sketch_id = opened["sketch_id"]
 
     early = _summary(await server.render("p", control={"generation_id": sketch_id}))
-    assert "not pressed Done" in early["error"]
+    assert "has not been saved yet" in early["error"]
 
     saved = json.loads(server.save_sketch(sketch_id, STROKES))
     assert (saved["width"], saved["height"]) == (1152, 896)

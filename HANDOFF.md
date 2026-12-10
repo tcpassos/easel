@@ -559,12 +559,33 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       chat não der armazenamento à página, nada é guardado e nada falha.
     - O Claude Desktop não pede confirmação quando a página chama `save_sketch`; o
       Open WebUI pede.
-    - **Não testado:** se o Claude Desktop dá armazenamento à página (o desenho só
-      volta se der); o painel, os cantos e o tema no Claude Desktop; a resposta nova
-      do `check_environment` contra um ComfyUI real e numa conversa; os passos de
-      instalação da skill; os tipos declarados no `krea2`, tirados dos comentários do
-      pacote. Se o armazenamento não existir no Claude, a saída prevista é o easel
-      guardar os traços do que foi salvo com "Done" e a página buscá-los ao abrir.
+    - **Visto pelo usuário no Claude Desktop, com a `v0.3.12`:** o painel embaixo e a
+      folha na largura toda; os cantos retos; o tema escuro (as barras um pouco mais
+      claras que o fundo do chat: não se sabe se o Claude envia cores); o sketch
+      salvo; e o desenho de volta ao trocar de conversa, ou seja, o Claude dá
+      armazenamento à página. O Claude só passou a mostrar a página nova depois de
+      fechado por completo.
+    - **Não testado:** a resposta nova do `check_environment` contra um ComfyUI real
+      e numa conversa; os passos de instalação da skill; os tipos declarados no
+      `krea2`, tirados dos comentários do pacote; o desenho guardado e o painel no
+      Open WebUI; o tema claro no Claude Desktop.
+
+40. **Salvar sem apertar "Done"** (mcp-canvas `0b9e820`; no easel, só o commit fixado
+    e uma mensagem).
+    - O usuário esquecia o "Done" e o assistente trabalhava sobre nada ou sobre um
+      desenho anterior. A página agora chama a ferramenta de salvar sozinha quando o
+      mouse sai dela e fica fora por 0,7 s: uma vez por mudança, nunca com a folha
+      vazia, com um desenho que o navegador guardou, ou no meio de um traço. O "Done"
+      continua e é o caminho no toque, onde nada avisa a página de que o usuário saiu.
+    - Descartado, depois de uma revisão: salvar ao perder o foco (desenhar não dá foco
+      à página, então clicar na caixa de mensagem não dispara nada); salvar a cada
+      traço (uma confirmação por traço no Open WebUI); avisar o LLM pelo protocolo (o
+      desenho teria de passar pelo modelo); ligar só no Claude (decisão do usuário:
+      não engessar a página por um caso).
+    - **Não testado:** em nenhum chat real. No Open WebUI a confirmação pode aparecer
+      em hora inesperada (ao rolar o chat com o mouse sobre a página, depois de
+      desenhar). Limpar a folha não chega ao easel: o que foi salvo antes continua
+      valendo.
 
 ## 6. O que falta
 

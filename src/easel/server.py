@@ -1150,7 +1150,8 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
     if gen is None:
         raise canvas.MaskError(
             f"no generation '{generation_id}'" + (
-                ": the user has not pressed Done on the drawing yet"
+                ": the drawing has not been saved yet. Ask the user to draw on the sheet "
+                "(it is saved when they come back to the chat, or with Done)"
                 if generation_id in _open_sketches else ""))
     if editable and gen.operation == SKETCH:
         raise canvas.MaskError("this is a drawing: follow it with `render` and `control`")

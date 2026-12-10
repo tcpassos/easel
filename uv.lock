@@ -236,7 +236,7 @@ dev = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.0" },
-    { name = "mcp-canvas", git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=30e65e5ab071889d0a7a922255e469faca5816c7" },
+    { name = "mcp-canvas", git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=0b9e8209b83f6e3be76c06568b4952ac632b0ba1" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
@@ -395,7 +395,7 @@ wheels = [
 [[package]]
 name = "mcp-canvas"
 version = "0.1.0"
-source = { git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=30e65e5ab071889d0a7a922255e469faca5816c7#30e65e5ab071889d0a7a922255e469faca5816c7" }
+source = { git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=0b9e8209b83f6e3be76c06568b4952ac632b0ba1#0b9e8209b83f6e3be76c06568b4952ac632b0ba1" }
 dependencies = [
     { name = "pillow" },
 ]
