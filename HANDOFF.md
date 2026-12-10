@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.8` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.9` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -411,7 +411,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       custom node instalado pelo `provision.sh` a partir do config (no pod de teste foi
       clonado à mão).
 
-32. **Pose no Krea 2** (depois da 0.3.7, ainda sem tag).
+32. **Pose no Krea 2** (na tag `v0.3.8`).
     - `models/krea2/model.yaml` ganhou `controls.pose`: o LoRA
       `krea2_turbo_openpose_controlnet.safetensors` (228 MB, `thedeoxen/Krea-2-pose-controlnet`,
       Apache 2.0, pasta `loras`) sobre um esqueleto desenhado pelos nós SDPose do próprio
@@ -437,7 +437,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - **Não testado:** a variante fp8, pelo chat com o LLM, e os custom nodes instalados
       pelo `provision.sh` a partir do config (no pod foram clonados à mão).
 
-33. **Pose no Anima** (depois da 0.3.7, ainda sem tag).
+33. **Pose no Anima** (na tag `v0.3.8`).
     - Pesquisa (Hugging Face e GitHub; Civitai e Reddit não estavam alcançáveis): o
       `anima-lllite-pose-1` do kohya-ss é de Preview3 e o próprio autor o chama de
       "soft pose prior"; não há `pose-2`. Alternativas achadas e testadas em pod:
