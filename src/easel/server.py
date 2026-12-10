@@ -8,7 +8,6 @@ stdout belongs to the MCP protocol, so logging goes to stderr.
 from __future__ import annotations
 
 import asyncio
-import base64
 import io
 import json
 import logging
@@ -19,6 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import mcp_canvas
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import CallToolResult, TextContent
 
@@ -1092,11 +1092,11 @@ async def connect(url: str | None = None) -> str:
 # to change. The page calls `canvas_image` and `save_mask` itself; a chat program
 # that follows MCP Apps keeps those two away from the language model.
 
-@mcp.resource(canvas.RESOURCE_URI, name="mask-canvas", title="Mark an area",
-              description="A page to paint the area of an image to change.",
+@mcp.resource(canvas.RESOURCE_URI, name="canvas", title="Canvas",
+              description="A page to paint the area of an image to change, or to draw on.",
               mime_type=canvas.RESOURCE_MIME)
-def mask_canvas() -> str:
-    return canvas.page()
+def canvas_page() -> str:
+    return mcp_canvas.page()
 
 
 #: The `operation` of a drawing the user made on the `sketch` page. It is kept like a
@@ -1134,29 +1134,29 @@ def mark_area(generation_id: str) -> CallToolResult:
     except (canvas.MaskError, PackageError, OSError) as exc:
         return CallToolResult(is_error=True, content=[TextContent(
             type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
-    text = json.dumps({
-        "status": "waiting", "generation_id": gen.id,
-        "next": "The image is on screen with a brush. Ask the user to paint the area "
-                "and then say what to put there. When they have, call `edit` with "
-                "this generation_id and operation \"inpaint\".",
-    })
     # The picture rides in `_meta`: the page reads it there, and a chat program does
-    # not hand `_meta` to the language model.
-    return CallToolResult(
-        content=[TextContent(type="text", text=text)],
-        meta={canvas.META_KEY: {"generation_id": gen.id, "width": width, "height": height,
-                                "mimeType": "image/jpeg",
-                                "data": base64.b64encode(data).decode()}})
+    # not hand `_meta` to the language model. A page that is not given `_meta` asks
+    # `canvas_image` for it.
+    arguments = {"generation_id": gen.id}
+    text, meta = mcp_canvas.tool_result(
+        mcp_canvas.canvas_config(
+            "mask", width, height, image=data, image_tool="canvas_image",
+            image_arguments=arguments, save_tool="save_mask", save_arguments=arguments),
+        status="waiting", generation_id=gen.id,
+        next="The image is on screen with a brush. Ask the user to paint the area "
+             "and then say what to put there. When they have, call `edit` with "
+             "this generation_id and operation \"inpaint\".")
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def canvas_image(generation_id: str) -> list[Any]:
+def canvas_image(generation_id: str) -> list[Any] | CallToolResult:
     """For the mask canvas page, not for the assistant: the image to paint over."""
     try:
         gen = _done_generation(generation_id)
         data, width, height = canvas.canvas_jpeg(gen.images[0])
     except (canvas.MaskError, OSError) as exc:
-        return [json.dumps({"error": str(exc)})]
+        return CallToolResult(is_error=True, content=[TextContent(type="text", text=str(exc))])
     return [json.dumps({"generation_id": gen.id, "width": width, "height": height}),
             Image(data=data, format="jpeg")]
 
@@ -1164,14 +1164,17 @@ def canvas_image(generation_id: str) -> list[Any]:
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
 def save_mask(generation_id: str, strokes: str) -> str:
     """For the mask canvas page, not for the assistant: store the painted area.
-    `strokes` is what the user drew, as `size:x,y x,y;...` in canvas pixels."""
+    `strokes` is what the user drew, as mcp-canvas writes it, in canvas pixels."""
     try:
         gen = _done_generation(generation_id)
         stored = canvas.save_mask(settings().data_dir, gen.id, gen.images[0], strokes)
     except (canvas.MaskError, OSError) as exc:
         return json.dumps({"error": str(exc)})
     stored.pop("mask_path")
-    return json.dumps({"generation_id": gen.id, **stored})
+    return json.dumps({
+        "generation_id": gen.id, **stored,
+        "message": f"Area saved ({stored['painted_percent']}% of the image). "
+                   "Now say in the chat what to put there."})
 
 
 #: Ids `sketch` handed out in this run, with the model and size each was opened for.
@@ -1205,14 +1208,15 @@ async def sketch(size: str | None = None, package: str | None = None) -> CallToo
             type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
     sketch_id = gen_mod.new_generation_id()
     _open_sketches[sketch_id] = (pkg.name, size)
-    width, height = canvas.canvas_size(sizes[size])
-    return CallToolResult(content=[TextContent(type="text", text=json.dumps({
-        "status": "waiting", "sketch_id": sketch_id, "size": size,
-        "width": width, "height": height,
-        "next": "A blank sheet is on screen with a pen. Ask the user to draw and to say "
-                "what the drawing is. When they have, call `render` with this size and "
-                "`control: {\"generation_id\": \"<sketch_id>\"}`.",
-    }))])
+    width, height = mcp_canvas.canvas_size(sizes[size])
+    text, meta = mcp_canvas.tool_result(
+        mcp_canvas.canvas_config("sketch", width, height, save_tool="save_sketch",
+                                 save_arguments={"sketch_id": sketch_id}),
+        status="waiting", sketch_id=sketch_id, size=size,
+        next="A blank sheet is on screen with a pen. Ask the user to draw and to say "
+             "what the drawing is. When they have, call `render` with this size and "
+             "`control: {\"generation_id\": \"<sketch_id>\"}`.")
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
@@ -1235,7 +1239,8 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
             prompt="", seed=0, size=size, width=width, height=height, images=[str(path)]))
     except (canvas.MaskError, PackageError, OSError) as exc:
         return json.dumps({"error": str(exc)})
-    return json.dumps({"sketch_id": sketch_id, "width": width, "height": height})
+    return json.dumps({"sketch_id": sketch_id, "width": width, "height": height,
+                       "message": "Drawing saved. Now say in the chat what it is."})
 
 
 def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file: Path) -> bytes:

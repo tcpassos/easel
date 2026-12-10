@@ -1,13 +1,13 @@
-"""The mask canvas: a small page the chat shows inside the conversation, where the
-user paints the area of an image to change.
+"""The canvas: a page the chat shows inside the conversation, where the user paints
+the area of an image to change, or draws what the next image should follow.
 
-Proof of concept. The page is an MCP App (`ui://easel/mask`): the chat program shows
-it in a frame, and the page talks to easel through that program, by calling two tools
-only the page can see. Neither the image nor the mask passes through the language model.
+The page and what it sends back are [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
+an MCP App: the chat program shows it in a frame, and the page talks to easel through
+that program, by calling tools only the page can see. Neither the image nor the mask
+passes through the language model.
 
-This module holds what does not depend on the server: reading the page, shrinking the
-image for it, drawing the mask from the strokes it sends back, and joining mask and image into the one
-file ComfyUI's `LoadImage` node reads.
+This module holds what is easel's own: where a mask is kept, its soft edge, and joining
+mask and image into the one file ComfyUI's `LoadImage` node reads.
 """
 from __future__ import annotations
 
@@ -15,17 +15,12 @@ import io
 import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+import mcp_canvas
+from PIL import Image, ImageFilter
 
-RESOURCE_URI = "ui://easel/mask"
-RESOURCE_MIME = "text/html;profile=mcp-app"
-#: Where `mark_area` puts the picture in its result, for the page only.
-META_KEY = "easel/canvas"
+RESOURCE_URI = "ui://easel/canvas"
+RESOURCE_MIME = mcp_canvas.RESOURCE_MIME
 
-#: Longest side of the image the page paints over. The mask comes back at this size.
-CANVAS_MAX_SIDE = 1024
-#: Longest stroke list the page may send. A scribble is a few hundred characters.
-STROKES_MAX_CHARS = 20_000
 #: How far the mask is grown and how much its edge is blurred, in pixels of a 896 px
 #: wide image, before ComfyUI gets it. Tried on a pod: with these and differential
 #: diffusion the seam around a repainted area is gone.
@@ -35,15 +30,16 @@ SOFT_BLUR = 16
 THRESHOLD = 128
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_STROKE = re.compile(r"^(\d{1,4})(e?):((?:-?\d{1,5},-?\d{1,5})(?: -?\d{1,5},-?\d{1,5})*)$")
 
 
 class MaskError(ValueError):
     """The mask the page sent cannot be used."""
 
 
-def page() -> str:
-    return (Path(__file__).parent / "ui" / "mask.html").read_text(encoding="utf-8")
+def canvas_jpeg(image_path: str) -> tuple[bytes, int, int]:
+    """The image shrunk for the page, with the size it was shrunk to."""
+    with Image.open(image_path) as img:
+        return mcp_canvas.shrink_for_canvas(img)
 
 
 def safe_id(generation_id: str) -> str:
@@ -57,72 +53,15 @@ def mask_path(data_dir: Path, generation_id: str) -> Path:
     return data_dir / "masks" / f"{safe_id(generation_id)}.png"
 
 
-def canvas_jpeg(image_path: str) -> tuple[bytes, int, int]:
-    """The image shrunk for the page, with the size it was shrunk to."""
-    with Image.open(image_path) as img:
-        img = img.convert("RGB")
-        img.thumbnail((CANVAS_MAX_SIDE, CANVAS_MAX_SIDE))
-        buffer = io.BytesIO()
-        img.save(buffer, format="JPEG", quality=85)
-        return buffer.getvalue(), img.width, img.height
-
-
-def canvas_size(image_size: tuple[int, int]) -> tuple[int, int]:
-    """The size the page paints at for an image of `image_size`."""
-    probe = Image.new("1", image_size)
-    probe.thumbnail((CANVAS_MAX_SIDE, CANVAS_MAX_SIDE))
-    return probe.size
-
-
-def draw_mask(strokes: str, image_size: tuple[int, int]) -> Image.Image:
-    """The page's brush strokes as a black and white image of `image_size`: white is
-    repainted.
-
-    The page sends what the user drew rather than a picture of it, so the message stays
-    short enough for a chat program to show when it asks the user to confirm it. One
-    stroke is `size:x,y x,y ...` in canvas pixels, `size` being the brush width; an `e`
-    after the size makes it an eraser stroke. Strokes are joined by `;`, in the order
-    they were drawn."""
-    text = (strokes or "").strip()
-    if not text:
-        raise MaskError("nothing is painted")
-    if len(text) > STROKES_MAX_CHARS:
-        raise MaskError("too many strokes")
-    canvas = canvas_size(image_size)
-    scale = image_size[0] / canvas[0]
-    mask = Image.new("L", image_size, 0)
-    draw = ImageDraw.Draw(mask)
-    for stroke in text.split(";"):
-        match = _STROKE.match(stroke.strip())
-        if not match:
-            raise MaskError("a stroke is not in the form size:x,y x,y")
-        size = int(match.group(1))
-        if not 1 <= size <= CANVAS_MAX_SIDE:
-            raise MaskError("brush size out of range")
-        fill = 0 if match.group(2) else 255
-        points = []
-        for pair in match.group(3).split():
-            x, y = (int(v) for v in pair.split(","))
-            if not (-size <= x <= canvas[0] + size and -size <= y <= canvas[1] + size):
-                raise MaskError("a stroke leaves the canvas")
-            points.append((x * scale, y * scale))
-        width = max(1, round(size * scale))
-        radius = width / 2
-        if len(points) > 1:
-            draw.line(points, fill=fill, width=width, joint="curve")
-        for x, y in (points[0], points[-1]):          # round ends, and single taps
-            draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=fill)
-    if mask.getbbox() is None:
-        raise MaskError("nothing is painted")
-    return mask
-
-
 def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str) -> dict:
     """Draw the page's strokes at the image's size and store the mask. Returns what
     was stored."""
     with Image.open(image_path) as img:
         size = img.size
-    mask = draw_mask(strokes, size)
+    try:
+        mask = mcp_canvas.draw_mask(strokes, size)
+    except mcp_canvas.StrokeError as exc:
+        raise MaskError(str(exc)) from exc
     path = mask_path(data_dir, generation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     mask.save(path, format="PNG")
@@ -133,7 +72,10 @@ def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str)
 
 def draw_sketch(strokes: str, size: tuple[int, int]) -> Image.Image:
     """The page's pen strokes as a drawing of `size`: dark lines on white."""
-    return Image.eval(draw_mask(strokes, size), lambda v: 255 - v).convert("RGB")
+    try:
+        return mcp_canvas.draw_sketch(strokes, size)
+    except mcp_canvas.StrokeError as exc:
+        raise MaskError(str(exc)) from exc
 
 
 #: `soft_mask` works on a copy this small on its short side: growing a mask costs

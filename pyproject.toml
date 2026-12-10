@@ -11,6 +11,7 @@ dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "pillow>=10.0",
+    "mcp-canvas @ git+https://github.com/tcpassos/mcp-canvas@7a2e3e267dd0bad39fa698d1a8eea3f5899f4fa4#subdirectory=python",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +27,9 @@ easel = "easel.server:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/easel"]

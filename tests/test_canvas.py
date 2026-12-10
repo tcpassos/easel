@@ -1,4 +1,4 @@
-"""The mask canvas: drawing the mask from the page's strokes, and what ComfyUI is given."""
+"""The mask canvas: the mask kept from what the page sends, and what ComfyUI is given."""
 from __future__ import annotations
 
 import io
@@ -13,11 +13,6 @@ def _picture(tmp_path, size=(896, 1152)):
     path = tmp_path / "picture.png"
     Image.new("RGB", size, (40, 90, 160)).save(path)
     return str(path)
-
-
-def test_the_page_paints_on_a_shrunk_image():
-    assert canvas.canvas_size((896, 1152)) == (796, 1024)
-    assert canvas.canvas_size((512, 512)) == (512, 512)
 
 
 def test_strokes_are_drawn_at_the_image_size(tmp_path):
@@ -51,8 +46,8 @@ def test_strokes_that_cannot_be_drawn_are_refused(tmp_path, bad):
 
 
 def test_a_very_long_stroke_list_is_refused(tmp_path):
-    with pytest.raises(canvas.MaskError, match="too many"):
-        canvas.save_mask(tmp_path, "gen1", _picture(tmp_path), "9:" + " ".join(["5,5"] * 6000))
+    with pytest.raises(canvas.MaskError, match="too much"):
+        canvas.save_mask(tmp_path, "gen1", _picture(tmp_path), "9:" + " ".join(["5,5"] * 16000))
 
 
 @pytest.mark.parametrize("bad", ["../x", "a/b", "", "x" * 65])
@@ -76,10 +71,12 @@ def test_comfyui_gets_the_painted_area_as_transparent(tmp_path):
         assert rgba.getpixel((448, 576 + 60))[3] == 255
 
 
-def test_the_page_makes_no_outside_request():
-    page = canvas.page()
-    assert "http://" not in page and "https://" not in page
-    assert "ui/initialize" in page and "save_mask" in page
+def test_areas_and_invert_are_drawn_too(tmp_path):
+    # A rectangle over the top left of the canvas, then everything but it.
+    stored = canvas.save_mask(tmp_path, "gen1", _picture(tmp_path), "a:0,0 398,0 398,512 0,512;i")
+    with Image.open(stored["mask_path"]) as mask:
+        assert mask.getpixel((100, 100)) == 0 and mask.getpixel((800, 1000)) == 255
+    assert 70 < stored["painted_percent"] < 80
 
 
 def test_a_large_mask_is_softened_quickly():

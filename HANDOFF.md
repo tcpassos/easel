@@ -59,7 +59,7 @@ models/index.json                              catálogo dos pacotes, gerado por
 src/easel/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py
 src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
-src/easel/canvas.py, ui/mask.html              a máscara pintada no chat
+src/easel/canvas.py                            a máscara pintada no chat (a página é o mcp-canvas)
 tests/                                         227 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
@@ -81,9 +81,10 @@ data/                                          ignorado pelo git (imagens, datas
 | `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Qual variante está em uso? Aceita `wait_seconds` |
 | `connect` | Troca o ComfyUI em uso, sem reiniciar o servidor |
 
-A página do pincel é um MCP App (`ui://easel/mask`, em `src/easel/ui/mask.html`) e
-tem duas ferramentas só dela, que o chat esconde do agente: `canvas_image` e
-`save_mask`.
+A página do pincel e do desenho é um MCP App (`ui://easel/canvas`). Ela vem do pacote
+[mcp-canvas](https://github.com/tcpassos/mcp-canvas), uma dependência do easel, e tem
+três ferramentas só dela, que o chat esconde do agente: `canvas_image`, `save_mask` e
+`save_sketch`.
 
 `get_guide`, `render`, `check_environment`, `list_library`, `install_file` e `use_file`
 aceitam `package`, o nome do pacote. Só é preciso quando o ComfyUI tem arquivos de mais
@@ -485,6 +486,18 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       do ostris; recebe a área em preto, então também não vê o que havia nela) e
       `conradlocke/krea2-identity-edit` (General Edit V2, edição por instrução; pede
       o pacote de nós `comfyui-krea2edit` e tem licença não comercial).
+
+35. **A página passa a ser o mcp-canvas** (ainda sem tag).
+    - `src/easel/ui/mask.html` saiu. O easel depende de `mcp-canvas`, instalado do
+      GitHub num commit fixo (`pyproject.toml`, `uv.lock`); para atualizar a página,
+      troca-se o commit e roda-se `uv lock`.
+    - `mark_area` e `sketch` respondem com a configuração do mcp-canvas (chave
+      `mcp-canvas` no texto e no `_meta`). A máscara ganha retângulo, elipse, laço,
+      balde e inverter; continua uma máscara só por imagem (sem regiões).
+    - `canvas.py` ficou com o que é do easel: onde a máscara é guardada, a borda suave
+      e o arquivo que o ComfyUI lê.
+    - Testado: a suíte, e `uv sync --frozen --no-dev` numa cópia limpa, como o pod
+      instala. **Não testado:** num chat real nem num pod.
 
 ## 6. O que falta
 

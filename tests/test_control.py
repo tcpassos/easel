@@ -231,7 +231,9 @@ STROKES = "5:100,100 400,600 600,300"
 async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F811
     fake, cfg, _ = world
     opened = json.loads((await server.sketch(size="landscape")).content[0].text)
-    assert opened["status"] == "waiting" and (opened["width"], opened["height"]) == (1024, 796)
+    sheet = opened["mcp-canvas"]
+    assert opened["status"] == "waiting" and (sheet["width"], sheet["height"]) == (1024, 796)
+    assert sheet["mode"] == "sketch" and sheet["saveTool"]["name"] == "save_sketch"
     sketch_id = opened["sketch_id"]
 
     early = _summary(await server.render("p", control={"generation_id": sketch_id}))

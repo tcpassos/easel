@@ -178,6 +178,27 @@ def _summary(result) -> dict:
     return json.loads(result[0])
 
 
+def test_mark_area_opens_the_canvas_on_the_image(world):
+    _, _, source = world
+    result = server.mark_area(source.id)
+    told = json.loads(result.content[0].text)
+    assert told["status"] == "waiting" and told["generation_id"] == source.id
+    # The language model reads the text: the picture is only in `_meta`, for the page.
+    assert "image" not in told["mcp-canvas"]
+    config = result.meta["mcp-canvas"]
+    assert (config["mode"], config["width"], config["height"]) == ("mask", 796, 1024)
+    assert config["image"]["mimeType"] == "image/jpeg" and config["image"]["data"]
+    assert config["imageTool"] == {"name": "canvas_image", "arguments": {"generation_id": source.id}}
+    assert config["saveTool"] == {"name": "save_mask", "arguments": {"generation_id": source.id}}
+    saved = json.loads(server.save_mask(source.id, "60:100,100 200,200"))
+    assert saved["painted_percent"] > 0 and "Area saved" in saved["message"]
+    assert server.canvas_image(source.id)[1].data
+    gone = server.canvas_image("nothing-here")
+    assert gone.is_error and "no generation" in gone.content[0].text
+    page = server.canvas_page()
+    assert "http://" not in page and "https://" not in page and "ui/initialize" in page
+
+
 @pytest.mark.asyncio
 async def test_inpaint_needs_a_marked_area_then_keeps_the_mask(world):
     fake, cfg, source = world
