@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.11` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.12` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.11`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.12`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -537,6 +537,34 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - O README do easel ganhou três prints desse pod (`docs/`).
     - **Não testado:** os cantos retos num chat real; o tema no Claude Desktop (não se
       sabe se ele envia cores).
+
+39. **O que o uso local no Claude Desktop mostrou** (tag `v0.3.12`, que o template do
+    chat já usa). O usuário testou o easel local com um ComfyUI portátil.
+    - **Node ausente.** Faltava `AnimaLLLiteApply`, que é do próprio ComfyUI (o dele
+      era antigo), e o assistente mandou instalar um node customizado: o easel só
+      dizia o tipo, e a skill tratava todo tipo ausente como customizado. Agora o
+      pacote pode declarar que tipos cada node customizado fornece (`custom_nodes` no
+      `model.yaml`, opcional; declarado em `anima` e `krea2`), e o `check_environment`
+      responde em `to_get_the_missing_nodes`: instalar aquele node, ou, para um tipo
+      que ninguém declara, atualizar o ComfyUI. A skill `setup-environment` lê isso e
+      tem os passos para o assistente instalar quando tem terminal. O easel continua
+      sem instalar nodes. O ComfyUI-Manager (embutido no ComfyUI, ligado com
+      `--enable-manager`) foi descartado: o node do `anima` fica numa subpasta de um
+      repositório do Hugging Face.
+    - **Painel.** A página tem uns 915 px no Claude Desktop e o painel direito tomava
+      um terço. Até 1000 px ele vira uma faixa sob a imagem (mcp-canvas `ba615f8`).
+    - **Desenho que sumia.** Ao voltar à conversa, o Claude recria a página e a folha
+      vinha vazia. A página agora guarda os traços no armazenamento do navegador, sob
+      os argumentos da ferramenta de salvar, e os repõe ao abrir (`30e65e5`). Se o
+      chat não der armazenamento à página, nada é guardado e nada falha.
+    - O Claude Desktop não pede confirmação quando a página chama `save_sketch`; o
+      Open WebUI pede.
+    - **Não testado:** se o Claude Desktop dá armazenamento à página (o desenho só
+      volta se der); o painel, os cantos e o tema no Claude Desktop; a resposta nova
+      do `check_environment` contra um ComfyUI real e numa conversa; os passos de
+      instalação da skill; os tipos declarados no `krea2`, tirados dos comentários do
+      pacote. Se o armazenamento não existir no Claude, a saída prevista é o easel
+      guardar os traços do que foi salvo com "Done" e a página buscá-los ao abrir.
 
 ## 6. O que falta
 
