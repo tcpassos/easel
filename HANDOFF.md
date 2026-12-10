@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.9` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.10` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.9`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.10`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -514,6 +514,15 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       real; o usuário também a viu abrir no Claude Desktop, com o easel local.
     - **Não testado:** `sketch` pelo chat, a busca no Civitai, um volume antigo
       migrando dentro do pod, e se o LLM passa força 0,8 no `edit`.
+
+37. **Tema da página de pintura** (tag `v0.3.10`, que o template do chat já usa).
+    - O mcp-canvas (`ef8e805`) ganhou tema claro: segue o tema que o chat informa, ou
+      o do sistema quando o chat não diz nada; usa o fundo, a cor do texto e a fonte
+      do chat quando ele os envia; acompanha a troca de tema com a página aberta.
+    - No easel mudou só o commit fixado do mcp-canvas (`pyproject.toml`, `uv.lock`).
+    - Testado: as suítes dos dois repositórios e o playground do mcp-canvas.
+    - **Não testado:** em chat real. Não se sabe que tema e cores o Open WebUI e o
+      Claude Desktop enviam à página.
 
 ## 6. O que falta
 
