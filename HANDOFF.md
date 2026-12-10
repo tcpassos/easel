@@ -588,8 +588,12 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       aparece em tela de toque, depois de um traço com dedo ou caneta, e depois de um
       salvamento que falhou.
     - O Claude tem ferramentas para o LLM chamar um widget aberto; a página poderia
-      oferecer uma para o LLM pedir o desenho na hora de gerar. Não foi investigado:
-      serviria de complemento no toque, e só no Claude.
+      oferecer uma para o LLM mandar salvar o desenho na hora de gerar. Investigado e
+      descartado (decisão do usuário: não fazer o que só funciona no Claude). Na
+      especificação do MCP Apps as ferramentas da página (`appCapabilities.tools`, o
+      chat chamando `tools/list` e `tools/call` na página) estão só no rascunho; o
+      Open WebUI 0.14.0 não anuncia nem isso nem `ui/update-model-context`; e não há
+      nada na especificação para a página guardar estado.
     - **Não testado:** o "Done" escondido em nenhum chat real; toque e caneta de
       verdade; o Open WebUI, onde a confirmação pode aparecer em hora inesperada (ao
       rolar o chat com o mouse sobre a página, depois de desenhar). Limpar a folha
