@@ -297,6 +297,11 @@ class ModelPackage(BaseModel):
     #: used when nothing else decides (see `with_variant`). Absent means the params'
     #: own defaults are the only set.
     variants: dict[str, Variant] = Field(default_factory=dict)
+    #: The node types this package uses that do not come with ComfyUI itself, by the
+    #: custom node that provides them: a `url` of the comfyforge config's `nodes`.
+    #: It lets `check_environment` say what to do about a node that is missing.
+    #: Optional: a type named nowhere here is taken to come with ComfyUI.
+    custom_nodes: dict[str, list[str]] = Field(default_factory=dict)
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
@@ -388,6 +393,15 @@ class ModelPackage(BaseModel):
         """A fresh, mutable copy of an operation's workflow graph."""
         self.operation(operation)
         return copy.deepcopy(self.graphs[operation])
+
+
+def _check_custom_nodes(pkg: ModelPackage, config: dict, what: str) -> None:
+    """Every repository `custom_nodes` names is one the config installs."""
+    listed = {n.get("url") for n in config.get("nodes", []) if isinstance(n, dict)}
+    for url in pkg.custom_nodes:
+        if url not in listed:
+            raise PackageError(f"{pkg.name}: custom_nodes names {url}, which is not among "
+                               f"the nodes of the {what}")
 
 
 def _read_json(path: Path, what: str) -> dict:
@@ -521,7 +535,8 @@ def _validate_variants(pkg: ModelPackage) -> None:
         except ValueError as exc:
             raise PackageError(f"{where}: requirements: {exc}") from None
         if req and req.comfyforge_config:
-            _read_json(pkg.root / req.comfyforge_config, f"comfyforge config for {where}")
+            what = f"comfyforge config for {where}"
+            _check_custom_nodes(pkg, _read_json(pkg.root / req.comfyforge_config, what), what)
 
 
 def load_package(root: Path) -> ModelPackage:
@@ -543,8 +558,11 @@ def load_package(root: Path) -> ModelPackage:
     if not pkg.guide:
         raise PackageError(f"{pkg.name}: {GUIDE_FILE} is missing or empty in {root}")
     if pkg.requirements and pkg.requirements.comfyforge_config:
-        _read_json(root / pkg.requirements.comfyforge_config,
-                   f"comfyforge config for {pkg.name}")
+        what = f"comfyforge config for {pkg.name}"
+        _check_custom_nodes(pkg, _read_json(root / pkg.requirements.comfyforge_config, what), what)
+    elif pkg.custom_nodes:
+        raise PackageError(f"{pkg.name}: custom_nodes needs requirements.comfyforge_config, "
+                           "which says where each one is installed from")
     for op_name, op in pkg.operations.items():
         if isinstance(op, Edit):
             continue

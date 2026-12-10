@@ -464,7 +464,10 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     every node type the workflow uses is installed. `ready` is true only when all three
     hold. Also reports what a machine needs to run the model (`requirements`) and
     whether each default weight file from the package library is installed (`weights`).
-    A missing weight does not by itself make `ready` false. When no single model is
+    A missing weight does not by itself make `ready` false. For node types ComfyUI
+    lacks (`missing_node_types`, and `controls_unavailable` for a way of following an
+    image), `to_get_the_missing_nodes` says which are a custom node to install and
+    which come with ComfyUI and need it updated. When no single model is
     meant (none or several installed, and no `package`), it reports each one under
     `packages` instead.
 
@@ -566,6 +569,10 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
         absent = sorted({node["class_type"] for node in control.nodes.values()} - installed)
         if absent:
             detail.setdefault("controls_unavailable", {})[kind] = absent
+    absent_types = {t for types in missing.values() for t in types}
+    absent_types.update(t for types in detail.get("controls_unavailable", {}).values() for t in types)
+    if absent_types:
+        detail["to_get_the_missing_nodes"] = _node_remedies(active, absent_types)
     weights, weights_error = await _weight_report(active)
     if weights:
         detail["weights"] = weights
@@ -601,8 +608,8 @@ def _describe_variant(report: dict[str, Any], pkg: ModelPackage, source: str | N
         report["requirements"] = needs
 
 
-def _download_urls(pkg: ModelPackage) -> dict[str, str]:
-    """{file name: link} from the comfyforge config of the package (or its variant)."""
+def _package_config(pkg: ModelPackage) -> dict:
+    """The comfyforge config of the package (or its variant); {} when it has none."""
     req = pkg.requirements
     if req is None or not req.comfyforge_config:
         return {}
@@ -610,7 +617,41 @@ def _download_urls(pkg: ModelPackage) -> dict[str, str]:
         config = json.loads((pkg.root / req.comfyforge_config).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    urls = [m.get("url") for m in config.get("models", []) if isinstance(m, dict)]
+    return config if isinstance(config, dict) else {}
+
+
+def _node_remedies(pkg: ModelPackage, absent: set[str]) -> list[dict[str, Any]]:
+    """What to do about node types ComfyUI does not have: install the custom node the
+    package says provides them, or update ComfyUI for the ones it names no source for."""
+    sources = {n.get("url"): n for n in _package_config(pkg).get("nodes", []) if isinstance(n, dict)}
+    remedies: list[dict[str, Any]] = []
+    left = set(absent)
+    for url, types in pkg.custom_nodes.items():
+        wanted = sorted(left.intersection(types))
+        if not wanted:
+            continue
+        left.difference_update(wanted)
+        source = sources.get(url, {"url": url})
+        remedies.append({
+            "node_types": wanted,
+            "custom_node": {k: source[k] for k in ("url", "ref", "subdir") if k in source},
+            "do": "Install this custom node in ComfyUI's custom_nodes folder, at that ref "
+                  "(only the subdir, when one is given), with its requirements, and restart "
+                  "ComfyUI. If it is installed already, it failed to load: ComfyUI's log "
+                  "says why.",
+        })
+    if left:
+        remedies.append({
+            "node_types": sorted(left),
+            "do": "No custom node this package lists provides these: they normally come "
+                  "with ComfyUI itself, in a recent version. Update ComfyUI and restart it.",
+        })
+    return remedies
+
+
+def _download_urls(pkg: ModelPackage) -> dict[str, str]:
+    """{file name: link} from the comfyforge config of the package (or its variant)."""
+    urls = [m.get("url") for m in _package_config(pkg).get("models", []) if isinstance(m, dict)]
     return {url.rsplit("/", 1)[-1]: url for url in urls if isinstance(url, str)}
 
 

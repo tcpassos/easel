@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 
 from easel import server
+from easel.modelpkg import PackageError, load_package
 from easel.render.client import ComfyUnauthorized, ComfyUnreachable
 
 ONLY_PACKAGE = "anima"
+MODELS = next(p for p in Path(server.__file__).parents if (p / "models" / "anima").is_dir()) / "models"
 
 
 class _Client:
@@ -99,6 +103,16 @@ async def test_a_missing_default_weight_does_not_clear_ready(env):
     assert lines["url"].endswith("/anima-lllite-any-test-like-v2.safetensors")
     # Its nodes are not among the ones the test ComfyUI has: said apart from `ready`.
     assert "AnimaLLLiteApply" in report["controls_unavailable"]["lines"]
+    # What to do about each: a node of ComfyUI's own asks for an update, a node the
+    # package says a custom node provides asks for that custom node.
+    remedies = report["to_get_the_missing_nodes"]
+    own = next(r for r in remedies if "AnimaLLLiteApply" in r["node_types"])
+    assert "custom_node" not in own and "Update ComfyUI" in own["do"]
+    custom = next(r for r in remedies if "AnimaRoleRefKVApply" in r["node_types"])
+    assert custom["custom_node"] == {
+        "url": "https://huggingface.co/AnticPan/Anima-Role-Ref-KV",
+        "ref": "54fa54cf949b3cba9f07dd015c8da570e406cdba", "subdir": "comfyui"}
+    assert custom["node_types"] == ["AnimaRoleRefKVApply"]
 
 
 @pytest.mark.asyncio
@@ -107,3 +121,24 @@ async def test_missing_nodes_mean_not_ready(env):
     use([{"SaveImage"}])
     report = json.loads(await server.check_environment())
     assert report["ready"] is False and "KSampler" in report["missing_node_types"]["generate"]
+    assert any("KSampler" in r["node_types"] for r in report["to_get_the_missing_nodes"])
+
+
+def test_declared_custom_nodes_are_listed_and_used():
+    packages = [load_package(MODELS / name) for name in ("anima", "krea2")]
+    assert all(pkg.custom_nodes for pkg in packages)
+    for pkg in packages:
+        used = {n.get("class_type") for g in pkg.graphs.values() for n in g.values() if isinstance(n, dict)}
+        used.update(n["class_type"] for c in pkg.controls.values() for n in c.nodes.values())
+        used.update(e.insert.class_type for e in pkg.library.values() if e.insert is not None)
+        for url, types in pkg.custom_nodes.items():
+            assert set(types) <= used, f"{pkg.name}: {url} is said to provide a type the package does not use"
+
+
+def test_a_custom_node_the_config_does_not_install_is_refused(tmp_path):
+    copy = tmp_path / "anima"
+    shutil.copytree(MODELS / "anima", copy)
+    text = (copy / "model.yaml").read_text(encoding="utf-8")
+    (copy / "model.yaml").write_text(text.replace("AnticPan/Anima-Role-Ref-KV: [", "someone/else: ["), encoding="utf-8")
+    with pytest.raises(PackageError, match="custom_nodes names"):
+        load_package(copy)

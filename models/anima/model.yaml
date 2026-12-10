@@ -211,3 +211,7 @@ suggestions:
   - title: See what is installed
     detail: image models and LoRAs on this machine
     prompt: Which image models and LoRAs are installed here?
+
+# The node types above that do not come with ComfyUI, by the custom node that has them.
+custom_nodes:
+  https://huggingface.co/AnticPan/Anima-Role-Ref-KV: [AnimaRoleRefKVApply]

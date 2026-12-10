@@ -232,3 +232,10 @@ suggestions:
   - title: See what is installed
     detail: image models and LoRAs on this machine
     prompt: Which image models and LoRAs are installed here?
+
+# The node types above that do not come with ComfyUI, by the custom node that has them.
+custom_nodes:
+  https://github.com/facok/comfyui-krea2-controlnet:
+    [Krea2ControlImageEncode, Krea2ControlLoRALoader, Krea2ControlApply]
+  https://github.com/ostris/comfyui-krea2-ostris-edit:
+    [TextEncodeKrea2OstrisEdit, Krea2OstrisEditModelPatch]

@@ -199,6 +199,19 @@ node, or an empty guide stops the server with a message naming the problem.
 To use your own workflow, replace `generate.json`, point the slots at the nodes that
 hold each literal value, and run `check_environment`.
 
+A package that uses a custom node lists it in `comfyforge.json` and says in
+`model.yaml` which node types it provides:
+
+```yaml
+custom_nodes:
+  https://github.com/someone/comfyui-some-node: [SomeLoader, SomeApply]
+```
+
+With that, `check_environment` can tell a machine's user what to do about a missing
+node: install that custom node, or, for a type named nowhere, update ComfyUI, which is
+where the rest come from. easel installs model files (`install_file`), not custom
+nodes.
+
 ### Civitai resources in the image
 
 ComfyUI writes the graph into every PNG, and Civitai reads the prompt and the settings

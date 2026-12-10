@@ -63,6 +63,18 @@ set `HF_TOKEN` or `CIVITAI_TOKEN` on the pod. Tell them which; do not ask for th
 did not list it, or the `model` param names a version that was not downloaded. Compare
 the file name in the error with the published config.
 
+## A render is rejected for a node ComfyUI does not have
+
+**Evidence:** `render` returns `ComfyRejected` saying a node type does not exist, or
+`check_environment` lists it under `missing_node_types` or `controls_unavailable`.
+
+**Cause:** either ComfyUI is older than a node of its own, or a custom node is not
+installed (or failed to load). The name does not tell which: read
+`to_get_the_missing_nodes` in `check_environment`, and follow step 4 of
+[local.md](local.md) for a machine of the user's. On a pod, the image installs the
+config's custom nodes when it starts; a node of ComfyUI's own that is missing there
+means the image is old.
+
 ## A render finishes with no image
 
 **Evidence:** the generation fails with "ComfyUI finished but reported no image".
