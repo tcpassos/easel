@@ -53,11 +53,38 @@ def mask_path(data_dir: Path, generation_id: str) -> Path:
     return data_dir / "masks" / f"{safe_id(generation_id)}.png"
 
 
+def strokes_path(data_dir: Path, sheet_id: str) -> Path:
+    return data_dir / "strokes" / f"{safe_id(sheet_id)}.txt"
+
+
+def keep_strokes(data_dir: Path, sheet_id: str, strokes: str) -> None:
+    """Keep what the page sent for a sheet, as it sent it, so the page can show it
+    again; empty strokes forget it."""
+    path = strokes_path(data_dir, sheet_id)
+    if strokes:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(strokes, encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def kept_strokes(data_dir: Path, sheet_id: str) -> str:
+    """What `keep_strokes` kept for the sheet, or nothing."""
+    try:
+        return strokes_path(data_dir, sheet_id).read_text(encoding="utf-8")
+    except (MaskError, OSError):
+        return ""
+
+
 def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str) -> dict:
     """Draw the page's strokes at the image's size and store the mask. Returns what
-    was stored."""
+    was stored. Empty strokes are a cleared sheet: the mask is taken away."""
     with Image.open(image_path) as img:
         size = img.size
+    if not strokes:
+        mask_path(data_dir, generation_id).unlink(missing_ok=True)
+        keep_strokes(data_dir, generation_id, "")
+        return {"mask_path": "", "width": size[0], "height": size[1], "painted_percent": 0.0}
     try:
         mask = mcp_canvas.draw_mask(strokes, size)
     except mcp_canvas.StrokeError as exc:
@@ -65,6 +92,7 @@ def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str)
     path = mask_path(data_dir, generation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     mask.save(path, format="PNG")
+    keep_strokes(data_dir, generation_id, strokes)
     painted = sum(mask.histogram()[THRESHOLD:])
     return {"mask_path": str(path), "width": size[0], "height": size[1],
             "painted_percent": round(100 * painted / (size[0] * size[1]), 1)}

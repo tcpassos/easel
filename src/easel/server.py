@@ -1140,6 +1140,18 @@ def canvas_page() -> str:
     return mcp_canvas.page()
 
 
+#: Where the page reads what it last saved for a sheet, so the drawing is back when
+#: the chat program shows the page anew. A page gets no storage of its own everywhere.
+STROKES_URI = "easel://strokes/{sheet_id}"
+
+
+@mcp.resource(STROKES_URI, name="strokes", title="Saved strokes", mime_type="text/plain",
+              description="For the canvas page, not for the assistant: what was last "
+                          "saved on a sheet.")
+def saved_strokes(sheet_id: str) -> str:
+    return canvas.kept_strokes(settings().data_dir, sheet_id)
+
+
 #: The `operation` of a drawing the user made on the `sketch` page. It is kept like a
 #: generation, so `render` can follow it and `get_generation` can show it.
 SKETCH = "sketch"
@@ -1184,7 +1196,8 @@ def mark_area(generation_id: str) -> CallToolResult:
     text, meta = mcp_canvas.tool_result(
         mcp_canvas.canvas_config(
             "mask", width, height, image=data, image_tool="canvas_image",
-            image_arguments=arguments, save_tool="save_mask", save_arguments=arguments),
+            image_arguments=arguments, save_tool="save_mask", save_arguments=arguments,
+            strokes_resource=STROKES_URI.format(sheet_id=gen.id)),
         status="waiting", generation_id=gen.id,
         next="The image is on screen with a brush. Ask the user to paint the area "
              "and then say what to put there. When they have, call `edit` with "
@@ -1213,7 +1226,9 @@ def save_mask(generation_id: str, strokes: str) -> str:
         stored = canvas.save_mask(settings().data_dir, gen.id, gen.images[0], strokes)
     except (canvas.MaskError, OSError) as exc:
         return json.dumps({"error": str(exc)})
-    stored.pop("mask_path")
+    if not stored.pop("mask_path"):
+        return json.dumps({"generation_id": gen.id,
+                           "message": "No area is marked on this image now."})
     return json.dumps({
         "generation_id": gen.id, **stored,
         "message": f"Area saved ({stored['painted_percent']}% of the image). "
@@ -1254,7 +1269,8 @@ async def sketch(size: str | None = None, package: str | None = None) -> CallToo
     width, height = mcp_canvas.canvas_size(sizes[size])
     text, meta = mcp_canvas.tool_result(
         mcp_canvas.canvas_config("sketch", width, height, save_tool="save_sketch",
-                                 save_arguments={"sketch_id": sketch_id}),
+                                 save_arguments={"sketch_id": sketch_id},
+                                 strokes_resource=STROKES_URI.format(sheet_id=sketch_id)),
         status="waiting", sketch_id=sketch_id, size=size,
         next="A blank sheet is on screen with a pen. Ask the user to draw and to say "
              "what the drawing is. When they have, call `render` with this size and "
@@ -1272,6 +1288,11 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
         if opened is None:
             raise canvas.MaskError("this sheet is no longer open: ask for a new one")
         model, size = opened
+        if not strokes:  # the user cleared the sheet: there is no drawing any more
+            gen_mod.forget_generation(cfg.generations_dir, sketch_id)
+            (cfg.images_dir / f"{sketch_id}.png").unlink(missing_ok=True)
+            canvas.keep_strokes(cfg.data_dir, sketch_id, "")
+            return json.dumps({"sketch_id": sketch_id, "message": "The sheet is empty now."})
         width, height = package(model).operation(gen_mod.OPERATION).sizes[size]
         image = canvas.draw_sketch(strokes, (width, height))
         cfg.images_dir.mkdir(parents=True, exist_ok=True)
@@ -1280,6 +1301,7 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
         gen_mod.save_generation(cfg.generations_dir, Generation(
             id=sketch_id, model=model, operation=SKETCH, status="done", prompt_id="",
             prompt="", seed=0, size=size, width=width, height=height, images=[str(path)]))
+        canvas.keep_strokes(cfg.data_dir, sketch_id, strokes)
     except (canvas.MaskError, PackageError, OSError) as exc:
         return json.dumps({"error": str(exc)})
     return json.dumps({"sketch_id": sketch_id, "width": width, "height": height,

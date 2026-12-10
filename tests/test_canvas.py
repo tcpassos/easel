@@ -38,11 +38,19 @@ def test_a_tap_paints_a_dot_and_an_eraser_stroke_removes(tmp_path):
         assert mask.getpixel((250, 563)) == 255
 
 
-@pytest.mark.parametrize("bad", ["", "   ", "abc", "50:1,2;", "50:1,2 3", "0:5,5",
+@pytest.mark.parametrize("bad", ["   ", "abc", "50:1,2;", "50:1,2 3", "0:5,5",
                                  "50:99999,5", "5000:5,5", "50e:400,500"])
 def test_strokes_that_cannot_be_drawn_are_refused(tmp_path, bad):
     with pytest.raises(canvas.MaskError):
         canvas.save_mask(tmp_path, "gen1", _picture(tmp_path), bad)
+
+
+def test_empty_strokes_take_the_mask_away(tmp_path):
+    picture = _picture(tmp_path)
+    canvas.save_mask(tmp_path, "gen1", picture, "100:400,500")
+    assert canvas.kept_strokes(tmp_path, "gen1") == "100:400,500"
+    assert canvas.save_mask(tmp_path, "gen1", picture, "")["painted_percent"] == 0
+    assert not canvas.mask_path(tmp_path, "gen1").exists() and canvas.kept_strokes(tmp_path, "gen1") == ""
 
 
 def test_a_very_long_stroke_list_is_refused(tmp_path):

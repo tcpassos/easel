@@ -11,7 +11,7 @@ dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "pillow>=10.0",
-    "mcp-canvas @ git+https://github.com/tcpassos/mcp-canvas@f90ebe13fae9cd00dea594ec8fbf6d76bd1b5622#subdirectory=python",
+    "mcp-canvas @ git+https://github.com/tcpassos/mcp-canvas@d08d71942b7811a1c8d0baf56db5be4a43e5db6c#subdirectory=python",
 ]
 
 [project.optional-dependencies]

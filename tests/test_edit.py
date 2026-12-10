@@ -191,7 +191,13 @@ def test_mark_area_opens_the_canvas_on_the_image(world):
     assert config["imageTool"] == {"name": "canvas_image", "arguments": {"generation_id": source.id}}
     assert config["saveTool"] == {"name": "save_mask", "arguments": {"generation_id": source.id}}
     saved = json.loads(server.save_mask(source.id, "60:100,100 200,200"))
+    assert config["strokesResource"] == f"easel://strokes/{source.id}"
+    assert server.saved_strokes(source.id) == "60:100,100 200,200"
+    assert server.saved_strokes("never-saved") == "" and server.saved_strokes("../x") == ""
     assert saved["painted_percent"] > 0 and "Area saved" in saved["message"]
+    cleared = json.loads(server.save_mask(source.id, ""))   # the user cleared the sheet
+    assert "No area is marked" in cleared["message"] and server.saved_strokes(source.id) == ""
+    assert not canvas.mask_path(server.settings().data_dir, source.id).is_file()
     assert server.canvas_image(source.id)[1].data
     gone = server.canvas_image("nothing-here")
     assert gone.is_error and "no generation" in gone.content[0].text

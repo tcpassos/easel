@@ -144,6 +144,10 @@ def save_generation(generations_dir: Path, gen: Generation) -> None:
     _sidecar(generations_dir, gen.id).write_text(gen.model_dump_json(indent=2), encoding="utf-8")
 
 
+def forget_generation(generations_dir: Path, generation_id: str) -> None:
+    _sidecar(generations_dir, generation_id).unlink(missing_ok=True)
+
+
 def list_generations(generations_dir: Path, *, query: str | None = None,
                      limit: int = 20) -> tuple[list[dict[str, Any]], int]:
     """Recent generations, newest first, without the prompt body.

@@ -103,6 +103,10 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
                          "use_file", "mark_area", "canvas_image", "save_mask", "edit",
                          "sketch", "save_sketch"}
 
+        # The page reads a sheet's saved strokes over MCP: nothing saved is empty text.
+        nothing = await session.read_resource("easel://strokes/never-saved")
+        assert nothing.contents[0].text == ""
+
         # No ComfyUI answers yet, so nothing says which model is installed: the report
         # lists every package, and naming one gives what a machine needs to run it.
         blind = json.loads((await session.call_tool("check_environment", {})).content[0].text)

@@ -258,13 +258,23 @@ async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F8
     refused = _summary(await server.edit(sketch_id, "redraw"))
     assert "this is a drawing" in refused["error"]
 
+    # The page reads the drawing back when the chat shows it again, and a sheet the
+    # user cleared is no drawing any more.
+    assert sheet["strokesResource"] == f"easel://strokes/{sketch_id}"
+    assert server.saved_strokes(sketch_id) == STROKES
+    assert "empty now" in json.loads(server.save_sketch(sketch_id, ""))["message"]
+    assert server.saved_strokes(sketch_id) == ""
+    assert not Path(stored["image_path"]).exists()
+    gone = _summary(await server.render("p", control={"generation_id": sketch_id}))
+    assert "has not been saved yet" in gone["error"]
+
 
 @pytest.mark.asyncio
 async def test_a_sheet_easel_did_not_open_is_not_saved(world):  # noqa: F811
     _, _, source = world
     assert "no longer open" in json.loads(server.save_sketch(source.id, STROKES))["error"]
-    assert "nothing is painted" in json.loads(server.save_sketch(
-        json.loads((await server.sketch()).content[0].text)["sketch_id"], ""))["error"]
+    assert "a mark is not" in json.loads(server.save_sketch(
+        json.loads((await server.sketch()).content[0].text)["sketch_id"], "scribble"))["error"]
     assert (await server.sketch(size="huge")).is_error
 
 
