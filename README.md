@@ -7,6 +7,16 @@ prompt and judges the result. easel gives it the three things it cannot do alone
 the prompt rules of the image model, a render through your workflow, and the image
 back to look at.
 
+| Mark what to change | The area redone |
+| --- | --- |
+| ![A chat where the sky of a lighthouse picture is outlined with the lasso, inside the conversation](docs/chat-mark.jpg) | ![The same picture with a stormy sky, the cliff and the waves kept](docs/chat-edit.jpg) |
+
+![A rough drawing of two mountains, a sun and a house, and the watercolor landscape rendered from it](docs/sketch.jpg)
+
+The pictures are from Open WebUI with a local LLM, on the
+[chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat). The page to
+paint and draw on is [mcp-canvas](https://github.com/tcpassos/mcp-canvas).
+
 Status: early. Renders against a real ComfyUI (a Runpod pod) work, and the Anima guide
 was corrected from those renders. Only a handful of prompts have been tried, and the
 skill has not yet been exercised end to end by an agent.
