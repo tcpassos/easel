@@ -191,6 +191,13 @@ the operations `get_guide` lists for the model:
   where the ears should not change), pass `strength: 0.8`; leave `strength` out when
   it goes where there was nothing or replaces what was there. To change a different
   area of the same image, call `mark_area` again first.
+- **"Make the car blue" / "add a hat" / "change the sign to say OPEN" / "make it
+  night":** when `get_guide` lists `instruct` for the model, call `edit` with
+  `instruct` and the change in `instruction`, written as an order in plain words, one
+  change at a time. Nothing is marked and the rest of the image stays. Pass `prompt`
+  too, describing the image as it is after the change, so later edits of the result
+  start from a true description. The guide says what it does well and what it does
+  not; where it falls short, `inpaint` on a marked area is the surer way.
 - **"Keep it, but redo the details" / fix a rough render without losing the
   composition:** `edit` with `redraw`. A lower `strength` stays closer.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no

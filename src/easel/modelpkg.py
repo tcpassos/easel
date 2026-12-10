@@ -39,6 +39,10 @@ REQUIRED_SLOTS = ("positive", "seed", "width", "height")
 #:   redraw   make the whole image again, starting from it
 #:   upscale  enlarge it and redo the detail at the new size
 EDIT_KINDS = {"inpaint": 1.0, "redraw": 0.6, "upscale": 0.35}
+#: The key of the operation that changes an earlier image by a written instruction.
+#: Unlike the kinds above it is not built from ComfyUI's own nodes: the package says
+#: which file and which nodes do it (`Instruct`).
+INSTRUCT = "instruct"
 UPSCALE_SCALE = 1.5
 UPSCALE_MAX_SIDE = 2048
 
@@ -226,6 +230,39 @@ class Control(BaseModel):
         return [(self.folder, self.file), *((n.folder, n.file) for n in self.needs)]
 
 
+class Instruct(BaseModel):
+    """Changing an earlier image by a written instruction ("make the car blue"), with
+    no area marked: the file that does it and the nodes put on the `generate` workflow
+    for that one run. `nodes`, `into` and `also` are as for a `Control`; `$image` is
+    the earlier image and `$prompt` the instruction."""
+    model_config = ConfigDict(extra="forbid")
+    folder: str
+    file: str
+    needs: list[ModelFile] = Field(default_factory=list)
+    nodes: dict[str, dict[str, Any]]
+    into: WireTarget = WireTarget(class_type="KSampler", input="model")
+    also: list[AlsoWire] = Field(default_factory=list)
+    #: The largest image it takes, in pixels (width times height).
+    max_pixels: int = Field(gt=0)
+    #: There is no node to leave out, as a control has for a drawing.
+    extract: None = Field(default=None, exclude=True)
+
+    @model_validator(mode="after")
+    def _nodes_can_be_placed(self) -> Instruct:
+        _check_file(self.folder, self.file)
+        control_mod.check_nodes(self.nodes)
+        if "$prompt" not in control_mod.used(self.nodes):
+            raise ValueError("'nodes' never uses $prompt, the instruction")
+        for extra in self.also:
+            if extra.node not in self.nodes:
+                raise ValueError(f"'also' names a node of 'nodes', not '{extra.node}'")
+        return self
+
+    def files(self) -> list[tuple[str, str]]:
+        """Every (folder, file) a run of it loads."""
+        return [(self.folder, self.file), *((n.folder, n.file) for n in self.needs)]
+
+
 class Requirements(BaseModel):
     """What a machine needs to run this model. Read by whoever provisions one (the
     setup-environment skill), so it never has to guess sizes for a model."""
@@ -282,7 +319,7 @@ class ModelPackage(BaseModel):
     #: prompted in plain language only.
     vocabulary: str | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
-    operations: dict[str, Operation | Edit]
+    operations: dict[str, Operation | Edit | Instruct]
     requirements: Requirements | None = None
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
@@ -338,9 +375,15 @@ class ModelPackage(BaseModel):
     def edit(self, name: str) -> Edit:
         found = self.edits()
         if name not in found:
+            can = [*found, *([INSTRUCT] if self.instruct() else [])]
             raise PackageError(f"model '{self.name}' cannot '{name}' an image "
-                               f"(it can: {', '.join(found) or 'only generate'})")
+                               f"(it can: {', '.join(can) or 'only generate'})")
         return found[name]
+
+    def instruct(self) -> Instruct | None:
+        """How this package changes an image by a written instruction, if it can."""
+        op = self.operations.get(INSTRUCT)
+        return op if isinstance(op, Instruct) else None
 
     def file_folders(self) -> dict[str, str]:
         """{param: ComfyUI folder} for the library kinds that fill one generate param."""
@@ -476,6 +519,18 @@ def _validate_controls(pkg: ModelPackage) -> None:
 def _validate_edits(pkg: ModelPackage) -> None:
     """Each operation on an earlier image is a known one, and the `generate` workflow
     has the nodes it is built on."""
+    for name, spec in pkg.operations.items():
+        if isinstance(spec, Instruct) != (name == INSTRUCT):
+            raise PackageError(f"{pkg.name}: '{INSTRUCT}' is the operation that names a file "
+                               f"and 'nodes', and the only one ('{name}')")
+    if pkg.instruct():
+        generate = pkg.operations.get("generate")
+        if not isinstance(generate, Operation):
+            raise PackageError(f"{pkg.name}: {INSTRUCT} needs a 'generate' operation")
+        try:
+            control_mod.check_wires(pkg.graphs["generate"], pkg.instruct(), generate)
+        except slots.SlotError as exc:
+            raise PackageError(f"{pkg.name} {INSTRUCT}: {exc}") from None
     names = [name for name, op in pkg.operations.items() if isinstance(op, Edit)]
     if not names:
         return
@@ -564,7 +619,7 @@ def load_package(root: Path) -> ModelPackage:
         raise PackageError(f"{pkg.name}: custom_nodes needs requirements.comfyforge_config, "
                            "which says where each one is installed from")
     for op_name, op in pkg.operations.items():
-        if isinstance(op, Edit):
+        if not isinstance(op, Operation):
             continue
         graph = _read_json(root / op.workflow, f"workflow for {pkg.name}.{op_name}")
         _validate_operation(pkg, op_name, op, graph)

@@ -77,6 +77,7 @@
       "operations": [
         "generate",
         "inpaint",
+        "instruct",
         "redraw",
         "upscale"
       ],
@@ -104,6 +105,10 @@
           {
             "url": "https://github.com/ostris/comfyui-krea2-ostris-edit",
             "ref": "7756566160c4a1b24bb1bd9f0ff3ced1a83d7547"
+          },
+          {
+            "url": "https://github.com/lbouaraba/comfyui-krea2edit",
+            "ref": "13ef60f20828949becada815d3cbc371eb5ccaab"
           }
         ],
         "models": [
@@ -134,6 +139,10 @@
           {
             "category": "checkpoints",
             "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
           }
         ],
         "workflows": []
@@ -160,6 +169,10 @@
               {
                 "url": "https://github.com/ostris/comfyui-krea2-ostris-edit",
                 "ref": "7756566160c4a1b24bb1bd9f0ff3ced1a83d7547"
+              },
+              {
+                "url": "https://github.com/lbouaraba/comfyui-krea2edit",
+                "ref": "13ef60f20828949becada815d3cbc371eb5ccaab"
               }
             ],
             "models": [
@@ -190,6 +203,10 @@
               {
                 "category": "checkpoints",
                 "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
               }
             ],
             "workflows": []
@@ -218,6 +235,10 @@
               {
                 "url": "https://github.com/ostris/comfyui-krea2-ostris-edit",
                 "ref": "7756566160c4a1b24bb1bd9f0ff3ced1a83d7547"
+              },
+              {
+                "url": "https://github.com/lbouaraba/comfyui-krea2edit",
+                "ref": "13ef60f20828949becada815d3cbc371eb5ccaab"
               }
             ],
             "models": [
@@ -248,6 +269,10 @@
               {
                 "category": "checkpoints",
                 "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
               }
             ],
             "workflows": []

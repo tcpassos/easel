@@ -131,6 +131,8 @@ def test_declared_custom_nodes_are_listed_and_used():
         used = {n.get("class_type") for g in pkg.graphs.values() for n in g.values() if isinstance(n, dict)}
         used.update(n["class_type"] for c in pkg.controls.values() for n in c.nodes.values())
         used.update(e.insert.class_type for e in pkg.library.values() if e.insert is not None)
+        if pkg.instruct():
+            used.update(n["class_type"] for n in pkg.instruct().nodes.values())
         for url, types in pkg.custom_nodes.items():
             assert set(types) <= used, f"{pkg.name}: {url} is said to provide a type the package does not use"
 

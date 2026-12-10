@@ -22,7 +22,7 @@ import mcp_canvas
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import CallToolResult, TextContent
 
-from easel import canvas, choices, connection, images, sources
+from easel import canvas, choices, connection, images, modelpkg, sources
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import control as control_mod
@@ -269,6 +269,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         summary["operation"] = gen.operation
         summary["source_generation_id"] = gen.source_id
         summary["strength"] = gen.strength
+        if gen.instruction:
+            summary["instruction"] = gen.instruction
     if gen.control:
         summary["control"] = gen.control
     if gen.operation == SKETCH:
@@ -569,8 +571,14 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
         absent = sorted({node["class_type"] for node in control.nodes.values()} - installed)
         if absent:
             detail.setdefault("controls_unavailable", {})[kind] = absent
+    told = pkg.instruct()
+    if told:
+        absent = sorted({node["class_type"] for node in told.nodes.values()} - installed)
+        if absent:
+            detail["edits_unavailable"] = {modelpkg.INSTRUCT: absent}
     absent_types = {t for types in missing.values() for t in types}
-    absent_types.update(t for types in detail.get("controls_unavailable", {}).values() for t in types)
+    for part in ("controls_unavailable", "edits_unavailable"):
+        absent_types.update(t for types in detail.get(part, {}).values() for t in types)
     if absent_types:
         detail["to_get_the_missing_nodes"] = _node_remedies(active, absent_types)
     weights, weights_error = await _weight_report(active)
@@ -678,13 +686,16 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
         if not weight["installed"] and spec.default in urls:
             weight["url"] = urls[spec.default]
         found.append(weight)
-    for kind, control in pkg.controls.items():
-        for folder, file in control.files():
+    pieces = {f"control:{kind}": control for kind, control in pkg.controls.items()}
+    if pkg.instruct():
+        pieces[f"edit:{modelpkg.INSTRUCT}"] = pkg.instruct()
+    for label, piece in pieces.items():
+        for folder, file in piece.files():
             try:
                 files = await client.model_files(folder)
             except ComfyError as exc:
                 return found, str(exc)
-            weight = {"kind": f"control:{kind}", "file": file,
+            weight = {"kind": label, "file": file,
                       "installed": library.file_installed(files, file)}
             if not weight["installed"] and file in urls:
                 weight["url"] = urls[file]
@@ -716,8 +727,8 @@ _EDIT_HELP = {
 
 def _edit_lines(pkg: ModelPackage) -> list[str]:
     """What `edit` can do with this model, for the guide."""
-    found = pkg.edits()
-    if not found:
+    found, told = pkg.edits(), pkg.instruct()
+    if not found and not told:
         return ["", "## Changing an earlier image",
                 "This model has no `edit` operations: render again with a revised prompt."]
     lines = ["", "## Changing an earlier image (`edit`)"]
@@ -725,6 +736,11 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
         extra = (f"; {spec.scale:g}x, up to {spec.max_side} px on the longest side"
                  if name == "upscale" else "")
         lines.append(f"- `{name}`: {_EDIT_HELP[name]} Default strength {spec.strength:g}{extra}.")
+    if told:
+        lines.append(
+            f"- `{modelpkg.INSTRUCT}`: change it as a written `instruction` says (\"Change the "
+            "car's paint to matte blue.\") and keep the rest, with no area marked. No "
+            f"`strength`. Images up to {told.max_pixels / 1e6:.1f} megapixels.")
     return lines
 
 
@@ -1308,6 +1324,55 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
                        "message": "Drawing saved. Now say in the chat what it is."})
 
 
+async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | None,
+                    prompt: str | None, seed: int | None, strength: float | None,
+                    params: dict[str, Any]) -> Generation:
+    """Change `source` as `instruction` says. The image is made again at its own size
+    with the earlier one as reference; `prompt` only describes the result."""
+    cfg = settings()
+    spec = pkg.instruct()
+    if spec is None:
+        pkg.edit(modelpkg.INSTRUCT)  # raises, saying what this model can do
+    if not instruction or not instruction.strip():
+        raise RenderInputError("'instruction' says what to change, and it is empty")
+    if strength is not None:
+        raise RenderInputError(f"'{modelpkg.INSTRUCT}' has no strength: say in the "
+                               "instruction how far the change goes")
+    size = (source.width, source.height)
+    if size[0] * size[1] > spec.max_pixels:
+        raise RenderInputError(
+            f"this image is {size[0]}x{size[1]}, and '{modelpkg.INSTRUCT}' takes up to "
+            f"{spec.max_pixels} pixels." + (
+                f" It was enlarged from {source.source_id}: change that one, then upscale "
+                "the result." if source.operation == "upscale" and source.source_id else ""))
+    client = _client()
+    for folder, file in spec.files():
+        if not library.file_installed(await client.model_files(folder), file):
+            raise RenderInputError(
+                f"'{modelpkg.INSTRUCT}' needs the file {file} in ComfyUI's {folder} folder, "
+                "and it is not there (check_environment has the link)")
+    absent = sorted({node["class_type"] for node in spec.nodes.values()}
+                    - set(await client.node_types()))
+    if absent:
+        raise RenderInputError(
+            f"'{modelpkg.INSTRUCT}' needs nodes ComfyUI does not have: {', '.join(absent)} "
+            "(check_environment says how to get them)")
+    data = await asyncio.to_thread(control_mod.fitted, source.images[0], size)
+    name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
+    operation = pkg.operation(gen_mod.OPERATION)
+    gen = await gen_mod.start(
+        client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
+        negative_prompt=None, seed=seed, params=params or None, scene=source.scene,
+        operation=modelpkg.INSTRUCT,
+        edit=lambda graph: edit_mod.instruct(graph, operation, spec, name,
+                                             instruction.strip(), size),
+        record={"size": source.size, "width": size[0], "height": size[1],
+                "source_id": source.id, "instruction": instruction.strip()})
+    _identify_files(pkg, gen.params)
+    return await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+                                timeout=cfg.render_wait, **_tagging(pkg))
+
+
 def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file: Path) -> bytes:
     """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work."""
     if kind == "inpaint":
@@ -1319,7 +1384,8 @@ def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file:
 async def edit(generation_id: str, operation: str, prompt: str | None = None,
                negative_prompt: str | None = None, seed: int | None = None,
                strength: float | None = None,
-               params: dict[str, Any] | None = None) -> list[Any]:
+               params: dict[str, Any] | None = None,
+               instruction: str | None = None) -> list[Any]:
     """Change an earlier image, with the model that made it. `get_guide` lists the
     operations that model has.
 
@@ -1328,11 +1394,13 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         operation: `inpaint` repaints the area the user marked (call `mark_area` first
             and wait for them) and leaves the rest untouched. `redraw` makes the whole
             image again starting from it: same composition, new details. `upscale`
-            enlarges it and redoes the fine detail.
+            enlarges it and redoes the fine detail. `instruct` changes what
+            `instruction` says and keeps the rest, with no area marked.
         prompt: A full prompt for the image as it should be after the change, written
             the way `get_guide` says. For `inpaint`: the whole scene, with the marked
             area described as it should now look. Omit to keep the image's own prompt
-            (the usual choice for `upscale`).
+            (the usual choice for `upscale`). For `instruct` it is not what changes
+            the image: pass it only to keep the description up to date.
         negative_prompt: As for `render`. Omit to keep the image's own.
         seed: Omit for a fresh random seed.
         strength: How much is redone, above 0 and up to 1. Omit for the model's
@@ -1341,6 +1409,9 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             has to stay as it is (a hat on a head: the ears stay); omit it when the
             new thing goes where there was nothing, or replaces what was there.
         params: Overrides for the params the image was made with.
+        instruction: For `instruct` only, and required there: the change, as one short
+            order that names the thing ("Change the car's paint to matte blue.",
+            "Remove the bowl of oranges from the table."). One change at a time.
 
     Returns the same as `render`: a new generation with its own id. The earlier image
     is kept.
@@ -1355,6 +1426,11 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         kept = {k: v for k, v in source.params.items() if allowed is None or k in allowed}
         merged = {**kept, **(params or {})}
         pkg, _ = await active_package(merged, package=source.model)
+        if operation == modelpkg.INSTRUCT:
+            return _report(await _instruct(pkg, source, instruction, prompt, seed, strength,
+                                           merged))
+        if instruction is not None:
+            raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         spec = pkg.edit(operation)
         used = edit_mod.check_strength(spec.strength if strength is None else strength)
         size, mask_file = (source.width, source.height), canvas.mask_path(cfg.data_dir, source.id)

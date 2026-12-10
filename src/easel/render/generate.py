@@ -63,6 +63,8 @@ class Generation(BaseModel):
     source_id: str | None = None
     strength: float | None = None
     mask: str | None = None
+    #: For `instruct`: what the image was told to change. `prompt` stays a description.
+    instruction: str | None = None
     #: The earlier image this one was made to follow: {kind, generation_id, strength}.
     control: dict[str, Any] | None = None
     error: str | None = None

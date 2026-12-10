@@ -13,15 +13,19 @@ removes the seam.
 
 `upscale` is `redraw` at a low strength on the image enlarged beforehand (see
 `enlarged`): the sampler redoes the fine detail at the new size and keeps the picture.
+
+`instruct` is the one that is not core nodes: the package names the file and the nodes
+that change an image by a written instruction, and they are placed as a control's are.
 """
 from __future__ import annotations
 
 import io
+from typing import Any
 
 from PIL import Image
 
 from easel.modelpkg import Anchors
-from easel.render import library, slots
+from easel.render import control, library, slots
 
 #: Sides of an enlarged image are multiples of this, as the image models expect.
 SIDE_STEP = 16
@@ -91,3 +95,14 @@ def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: f
         graph[image[0]]["inputs"][image[1]] = [paste, 0]
     graph[latent[0]]["inputs"][latent[1]] = source
     slots.apply(graph, slots.resolve(graph, "anchors.denoise", anchors.denoise), strength)
+
+
+def instruct(graph: dict, operation: Any, spec: Any, image_name: str, instruction: str,
+             size: tuple[int, int]) -> None:
+    """Rewire the filled `generate` graph in place to change the uploaded image
+    `image_name` as `instruction` says. `spec` is the package's `Instruct`. The image
+    is made again from nothing at its own `size`, with the earlier one as reference,
+    so the size slots are set here and the prompt slot takes the instruction."""
+    for name, value in (("width", size[0]), ("height", size[1]), ("positive", instruction)):
+        slots.apply(graph, slots.resolve(graph, name, operation.slots[name]), value)
+    control.apply(graph, spec, image_name, 1.0, operation=operation)

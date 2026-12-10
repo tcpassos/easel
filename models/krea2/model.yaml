@@ -88,6 +88,56 @@ operations:
     strength: 0.2
     scale: 1.5
     max_side: 2048
+  # Change an earlier image by a written instruction, with no area marked. Krea 2
+  # alone does not do it: the Identity Edit v1.2 LoRA by conradlocke (Krea 2 Community
+  # License, as the model itself) does, with the two nodes of
+  # https://github.com/lbouaraba/comfyui-krea2edit, listed in comfyforge.json. They
+  # hand the earlier image to the model as clean latent tokens and to the text
+  # encoder beside the instruction; the image is then made again from nothing.
+  # With the Krea2OstrisEdit nodes this file makes a look-alike scene, not an edit.
+  # Measured on pods, one sample each. With the nodes alone (RTX 4090, Turbo nvfp4):
+  # recolour, add a thing, change a sign's text, night light, clothes and expression
+  # on a person come out right with the rest untouched; taking a thing away and
+  # swapping the whole background can come out half done; turning a drawing into a
+  # photo did nothing; 18 s at 1 megapixel, 36 s at 2; 10 GB of VRAM at the peak.
+  # Through easel (L40S): Turbo fp8 and nvfp4 gave the same seven edits, about 30 s
+  # each; a style LoRA the image was made with, and a LoRA added to a photo, left the
+  # edit as good; Raw worked too, overdone at cfg 3.5 and better at cfg 2 with 28
+  # steps (100 s), and its background swap dropped the person. The author says the
+  # earlier image bleeds through above 2 megapixels.
+  instruct:
+    folder: loras
+    file: krea2_identity_edit_v1_2_r64.safetensors
+    max_pixels: 2100000
+    nodes:
+      lora:
+        class_type: LoraLoaderModelOnly
+        inputs: {model: $model, lora_name: $file, strength_model: 1.0}
+      source:
+        class_type: VAEEncode
+        inputs: {pixels: $image, vae: $vae}
+      told:
+        class_type: Krea2EditGroundedEncode
+        inputs: {clip: $clip, prompt: $prompt, image: $image, grounding_px: 768, system_prompt: ""}
+      untold:
+        class_type: Krea2EditGroundedEncode
+        inputs: {clip: $clip, prompt: "", image: $image, grounding_px: 768, system_prompt: ""}
+      patch:
+        class_type: Krea2EditModelPatch
+        inputs:
+          model: [lora, 0]
+          source_latent: [source, 0]
+          vae: $vae
+          source_image: $image
+          target_latent: $latent
+          ref_boost: 1.0
+          ref_boost_a: 1.0
+          fit_mode: fit
+          ref_position: aligned (trained)
+          ref_position_a: aligned (trained)
+    also:
+      - {node: told, into: {class_type: KSampler, input: positive}}
+      - {node: untold, into: {class_type: KSampler, input: negative}}
 
 # Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
 # {name, strength} spliced onto the sampler only when a render passes one. The
@@ -239,3 +289,5 @@ custom_nodes:
     [Krea2ControlImageEncode, Krea2ControlLoRALoader, Krea2ControlApply]
   https://github.com/ostris/comfyui-krea2-ostris-edit:
     [TextEncodeKrea2OstrisEdit, Krea2OstrisEditModelPatch]
+  https://github.com/lbouaraba/comfyui-krea2edit:
+    [Krea2EditGroundedEncode, Krea2EditModelPatch]

@@ -1,0 +1,181 @@
+"""`instruct`: an earlier image changed by a written instruction, where the package
+declares how (Krea 2 does, with an edit LoRA and its two nodes)."""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import httpx
+import pytest
+from test_edit import FakeComfy, _png, _summary
+
+from easel import server
+from easel.modelpkg import PackageError, load_package
+from easel.render import edit
+from easel.render import generate as gen_mod
+from easel.render.client import ComfyClient
+
+MODELS = Path(__file__).parents[1] / "models"
+
+
+def _filled(model: str):
+    pkg = load_package(MODELS / model)
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    return pkg, graph
+
+
+EDIT_LORA = "krea2_identity_edit_v1_2_r64.safetensors"
+EDIT_NODES = ["LoraLoaderModelOnly", "VAEEncode", "Krea2EditGroundedEncode", "Krea2EditModelPatch"]
+
+
+def test_instruct_gives_the_image_to_the_model_and_to_the_text_encoder():
+    pkg, graph = _filled("krea2")
+    operation = pkg.operation("generate")
+    edit.instruct(graph, operation, pkg.instruct(), "easel-x.png", "make the car red", (1024, 768))
+    by_type = {node["class_type"]: node for node in graph.values()}
+    sampler = by_type["KSampler"]["inputs"]
+    patch = graph[sampler["model"][0]]
+    assert patch["class_type"] == "Krea2EditModelPatch" and sampler["denoise"] == 1.0
+    lora = graph[patch["inputs"]["model"][0]]
+    assert lora["class_type"] == "LoraLoaderModelOnly" and lora["inputs"]["lora_name"] == EDIT_LORA
+    assert graph[patch["inputs"]["source_latent"][0]]["class_type"] == "VAEEncode"
+    # The image is made again from an empty latent of the source's own size.
+    empty = graph[sampler["latent_image"][0]]
+    assert (empty["inputs"]["width"], empty["inputs"]["height"]) == (1024, 768)
+    assert patch["inputs"]["target_latent"] == sampler["latent_image"]
+    told, untold = graph[sampler["positive"][0]], graph[sampler["negative"][0]]
+    assert told["class_type"] == untold["class_type"] == "Krea2EditGroundedEncode"
+    assert told["inputs"]["prompt"] == "make the car red" and untold["inputs"]["prompt"] == ""
+    load = by_type["LoadImage"]
+    assert load["inputs"]["image"] == "easel-x.png"
+    assert graph[told["inputs"]["image"][0]] is load
+
+
+def test_a_lora_of_the_user_stays_under_the_edit_lora():
+    pkg = load_package(MODELS / "krea2")
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1, params={
+        "loras": [{"name": "mine.safetensors", "strength": 0.7}]})
+    edit.instruct(graph, pkg.operation("generate"), pkg.instruct(), "x.png", "do it", (1024, 1024))
+    sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")["inputs"]
+    patch = graph[sampler["model"][0]]["inputs"]
+    own = graph[patch["model"][0]]["inputs"]
+    assert own["lora_name"] == EDIT_LORA
+    assert graph[own["model"][0]]["inputs"]["lora_name"] == "mine.safetensors"
+
+
+def test_only_the_operation_named_instruct_is_declared_that_way(tmp_path):
+    def change(root):
+        text = (root / "model.yaml").read_text()
+        (root / "model.yaml").write_text(text.replace("  instruct:\n", "  redraw2:\n"))
+    root = tmp_path / "pkg"
+    shutil.copytree(MODELS / "krea2", root)
+    change(root)
+    with pytest.raises(PackageError):
+        load_package(root)
+
+
+def test_the_guide_lists_instruct_only_where_the_model_has_it():
+    text = "\n".join(server._edit_lines(load_package(MODELS / "krea2")))
+    assert "`instruct`" in text and "megapixel" in text
+    assert "`instruct`" not in "\n".join(server._edit_lines(load_package(MODELS / "anima")))
+
+
+@pytest.fixture
+def krea(monkeypatch, tmp_path):
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    fake = FakeComfy()
+    fake.files, fake.types = [EDIT_LORA], EDIT_NODES
+    monkeypatch.setattr(server, "_client", lambda: ComfyClient(
+        "http://comfy.test", transport=httpx.MockTransport(fake)))
+    cfg = server.settings()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    made = []
+    for model, name in (("krea2", "kkkk"), ("anima", "aaaa")):
+        image = cfg.images_dir / f"{name}.png"
+        image.write_bytes(_png((1152, 896)))
+        made.append(gen_mod.Generation(
+            id=f"20260101-000000-{name}", model=model, status="done", prompt_id="x",
+            prompt="A red car on a street.", seed=5, size="landscape", width=1152,
+            height=896, params={}, images=[str(image)]))
+        gen_mod.save_generation(cfg.generations_dir, made[-1])
+    return fake, cfg, made[0], made[1]
+
+
+@pytest.mark.asyncio
+async def test_instruct_changes_what_it_is_told_and_keeps_a_description_as_prompt(krea):
+    fake, cfg, source, _ = krea
+    done = _summary(await server.edit(source.id, "instruct", instruction=" Make the car blue. "))
+    assert done["status"] == "done" and done["operation"] == "instruct", done
+    assert done["instruction"] == "Make the car blue." and done.get("strength") is None
+    assert (done["width"], done["height"], done["source_generation_id"]) == (1152, 896, source.id)
+    assert fake.uploaded[0].size == (1152, 896)
+    graph = fake.submitted[0]
+    sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")["inputs"]
+    assert graph[sampler["positive"][0]]["inputs"]["prompt"] == "Make the car blue."
+    stored = gen_mod.load_generation(cfg.generations_dir, done["generation_id"])
+    # The prompt stays a description of the image, so a later upscale is given one.
+    assert stored.prompt == "A red car on a street." and stored.instruction == "Make the car blue."
+    described = _summary(await server.edit(source.id, "instruct", instruction="Make the car blue.",
+                                           prompt="A blue car on a street."))
+    assert gen_mod.load_generation(cfg.generations_dir,
+                                   described["generation_id"]).prompt == "A blue car on a street."
+
+
+@pytest.mark.asyncio
+async def test_instruct_refuses_what_it_cannot_do(krea):
+    fake, cfg, source, other = krea
+
+    async def error(*args, **kwargs):
+        told = _summary(await server.edit(*args, **kwargs))
+        assert told["status"] == "error", told
+        return told["error"]
+
+    assert "'instruction'" in await error(source.id, "instruct")
+    assert "'instruction'" in await error(source.id, "instruct", instruction="  ")
+    assert "no strength" in await error(source.id, "instruct", instruction="x", strength=0.5)
+    assert "'instruct'" in await error(source.id, "redraw", instruction="x")
+    assert "it can: inpaint, redraw, upscale" in await error(other.id, "instruct", instruction="x")
+    big = source.model_copy(update={"id": "20260101-000000-bbbb", "width": 2048, "height": 1536,
+                                    "operation": "upscale", "source_id": source.id})
+    gen_mod.save_generation(cfg.generations_dir, big)
+    refused = await error(big.id, "instruct", instruction="x")
+    assert "2048x1536" in refused and source.id in refused
+    fake.types = EDIT_NODES[:3]
+    assert "Krea2EditModelPatch" in await error(source.id, "instruct", instruction="x")
+    fake.types = EDIT_NODES
+    fake.files = [f for f in fake.files if f != EDIT_LORA]
+    assert EDIT_LORA in await error(source.id, "instruct", instruction="x")
+    assert not fake.submitted
+
+
+@pytest.mark.asyncio
+async def test_check_environment_says_what_instruct_lacks(monkeypatch, tmp_path):
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    pkg = load_package(MODELS / "krea2")
+    needed = {n["class_type"] for g in pkg.graphs.values() for n in g.values()
+              if isinstance(n, dict) and "class_type" in n}
+
+    class Client:
+        async def node_types(self):
+            return needed | {"LoraLoaderModelOnly", "VAEEncode"}
+
+        async def model_files(self, folder):
+            return []
+
+    monkeypatch.setattr(server, "_client", Client)
+    report = json.loads(await server.check_environment(package="krea2"))
+    # The model renders without the edit nodes: they are said apart from `ready`.
+    assert report["ready"] is True, report.get("missing_node_types")
+    assert report["edits_unavailable"] == {
+        "instruct": ["Krea2EditGroundedEncode", "Krea2EditModelPatch"]}
+    remedy = next(r for r in report["to_get_the_missing_nodes"]
+                  if "Krea2EditModelPatch" in r["node_types"])
+    assert remedy["custom_node"]["url"] == "https://github.com/lbouaraba/comfyui-krea2edit"
+    weight = next(w for w in report["weights"] if w["kind"] == "edit:instruct")
+    assert weight["file"] == EDIT_LORA and weight["installed"] is False
+    assert weight["url"].endswith("/" + EDIT_LORA)

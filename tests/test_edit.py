@@ -129,6 +129,7 @@ def _png(size=(896, 1152)) -> bytes:
 class FakeComfy:
     def __init__(self):
         self.submitted, self.uploaded = [], []
+        self.types = None
         self.files = ["anima-turbo-v1.1.safetensors",
                       "anima-lllite-any-test-like-v2.safetensors"]
 
@@ -151,6 +152,8 @@ class FakeComfy:
             return httpx.Response(200, content=_png())
         if path.startswith("/models/"):
             return httpx.Response(200, json=self.files)
+        if path == "/object_info" and self.types is not None:
+            return httpx.Response(200, json={name: {} for name in self.types})
         return httpx.Response(404)
 
 

@@ -72,11 +72,11 @@ def check_nodes(nodes: dict[str, Any], extract: str | None = None) -> None:
 
 def anchored(nodes: dict[str, Any]) -> list[str]:
     """The anchors (`vae`, `latent`) the piece reads a wire from."""
-    used = _used(nodes)
-    return [anchor for name, anchor in ANCHORED.items() if name in used]
+    found = used(nodes)
+    return [anchor for name, anchor in ANCHORED.items() if name in found]
 
 
-def _used(nodes: dict[str, Any]) -> set[str]:
+def used(nodes: dict[str, Any]) -> set[str]:
     return {value for node in nodes.values() for value in (node.get("inputs") or {}).values()
             if isinstance(value, str)}
 
@@ -96,7 +96,7 @@ def check_wires(graph: dict, control: Any, operation: Any) -> None:
     library.require_wire(graph, control.into)
     for anchor in anchored(control.nodes):
         library.require_wire(graph, getattr(operation.anchors, anchor))
-    if _used(control.nodes) & set(PROMPTED):
+    if used(control.nodes) & set(PROMPTED):
         prompt_wires(graph, operation)
     for extra in control.also:
         library.require_wire(graph, extra.into)
@@ -186,7 +186,7 @@ def apply(graph: dict, control: Any, image_name: str, strength: float, *,
         if anchor in anchored(control.nodes):
             at, wired = library.require_wire(graph, getattr(operation.anchors, anchor))
             filled[name] = graph[at]["inputs"][wired]
-    if _used(control.nodes) & set(PROMPTED):
+    if used(control.nodes) & set(PROMPTED):
         filled.update(prompt_wires(graph, operation))
     for key in placed:
         node = control.nodes[key]
