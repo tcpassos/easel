@@ -33,7 +33,8 @@ skill has not yet been exercised end to end by an agent.
 | Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to easel: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
 
 Supporting another image model means adding a folder under `models/`. No server code
-changes.
+changes. [Adding an image model](docs/adding-a-model.md) says what the folder
+holds, what each capability promises and how to check a new model keeps the promise.
 
 ## Supported models
 

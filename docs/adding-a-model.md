@@ -1,0 +1,238 @@
+# Adding an image model
+
+A model is a folder under `models/`. The server has no code for any one model: it
+loads the folder, checks it against its workflow, and from then on `render`, `edit`
+and the other tools work with it. This page says what the folder holds, what each
+capability a package can declare promises to the chat, and how to check that a new
+model keeps the promise.
+
+The two shipped packages, `models/anima` and `models/krea2`, are the reference. Their
+`model.yaml` files carry, as comments, every value that was measured and why it was
+chosen; start from the one whose model is closer to yours.
+
+## The folder
+
+```
+models/<name>/
+  model.yaml       what the model is, where values enter the workflow, what it can do
+  generate.json    the workflow, exported from ComfyUI with "Export (API)"
+  guide.md         how to write a prompt for this model
+  comfyforge.json  the model files and custom nodes a machine must install
+```
+
+`guide.md` is the only place the knowledge of how to prompt the model lives. The chat
+reads it through `get_guide` before it writes a prompt, so write it for that reader:
+the format that works, worked examples, and what each capability does well and badly
+with this model (see "Write down what was measured" below).
+
+## The smallest package
+
+A package that only generates needs this much:
+
+```yaml
+name: mymodel                 # the folder's name
+title: My Model               # for a person choosing a package
+description: One sentence on what the chat can make with it.
+status: experimental          # tested once it has rendered end to end (see the end)
+negative: false               # true needs a `negative` slot
+# vocabulary: danbooru        # only for a model prompted with tags
+
+requirements:                 # what a machine needs; read by whoever provisions one
+  min_vram_gb: 16
+  container_disk_gb: 30
+  volume_gb: 40
+  comfyforge_config: comfyforge.json
+
+operations:
+  generate:
+    workflow: generate.json
+    slots:                    # where each value enters the workflow
+      positive: "4.text"      # node id and input name
+      seed: "7.seed"
+      width: "6.width"
+      height: "6.height"
+    params:                   # what the caller may tune, with the default
+      model: { slot: "1.unet_name", default: mymodel.safetensors }
+      steps: { slot: "7.steps", default: 8 }
+    sizes:                    # the first is the default
+      square: [1024, 1024]
+      portrait: [1024, 1280]
+```
+
+`positive`, `seed`, `width` and `height` are required. A slot can also be written as
+an anchor by node type, or as a list when one value goes into several nodes; the
+README shows the three forms.
+
+Everything below is optional and is added one capability at a time.
+
+## Capabilities
+
+What a package can do beyond generating is declared, not programmed. To the chat a
+capability is the same call whatever the model: `edit(id, "upscale")` or
+`render(..., control={"kind": "pose"})`. What differs between models is how the
+package carries it out, and how well.
+
+There are two kinds of capability, and they ask different things of a package.
+
+### Built by easel: `inpaint`, `redraw`, `upscale`
+
+easel builds these itself on the `generate` workflow, with ComfyUI's own nodes. The
+package opts in and gives the default strength:
+
+```yaml
+operations:
+  inpaint: { strength: 1.0 }
+  redraw:  { strength: 0.6 }
+  upscale: { strength: 0.2, scale: 1.5, max_side: 2048 }
+```
+
+| Operation | What it promises |
+|---|---|
+| `inpaint` | Only the area the user painted changes; the rest is untouched |
+| `redraw` | The whole image again from the same composition, with new details |
+| `upscale` | The same image, larger, with the fine detail redone and nothing else changed |
+
+They need the workflow to have one sampler, one VAE decode and one output node. A
+workflow built differently names its own nodes under `anchors` of `generate`.
+
+### Brought by the package: `controls` and `instruct`
+
+Here the package supplies a file and a small piece of workflow (`nodes`), and easel
+places it on the graph for the one run that asks for it. The contract is the same for
+every model:
+
+- In `nodes`, an input is a literal, a link to another node of the piece
+  (`[key, output]`), or one of the values easel fills in:
+
+  | Value | What it is |
+  |---|---|
+  | `$model` | The model wire being replaced |
+  | `$image` | The earlier image, already at the size of the render |
+  | `$file` | The control's `file` |
+  | `$strength` | The strength asked for, or the default |
+  | `$vae`, `$latent` | The VAE and the empty latent of the workflow |
+  | `$prompt`, `$clip` | The text of the prompt and the text encoder |
+
+- The last node's first output takes the place of the model wire. A piece must use
+  `$model` and `$image`.
+- `also` names other wires the piece replaces (the prompt, for a file that goes in
+  through the text encoder), each with the node that feeds it.
+- `needs` lists other files the nodes name outright, such as a detector's model.
+- `extract` names the node that turns a picture into what the file expects (an edge
+  detector). It is left out when the image followed is a drawing the user made.
+
+`check_nodes` in `src/easel/render/control.py` is the exact rule; a piece that breaks
+it stops the package from loading, with a message naming the node.
+
+A control, then:
+
+```yaml
+controls:
+  lines:
+    folder: loras                     # the ComfyUI model folder of `file`
+    file: mymodel-lineart.safetensors
+    strength: 1.0                     # the default, measured
+    drawing_strength: 0.7             # only if it can follow a `sketch` drawing
+    # thin_drawing: true              # if the file paints a thick line into the image
+    extract: edges
+    nodes:
+      edges: { class_type: Canny, inputs: { image: $image, low_threshold: 0.1, high_threshold: 0.3 } }
+      apply: { class_type: SomeApply, inputs: { model: $model, image: [edges, 0], name: $file, strength: $strength } }
+```
+
+The kinds the shipped packages have, and what each promises the chat:
+
+| Kind | What it promises | Follows a drawing |
+|---|---|---|
+| `lines` | The outlines of the earlier image stay: same pose and composition. The prompt decides colours, style and what things are | Yes |
+| `depth` | The volumes and where things stand stay, near and far; the outlines are free | No |
+| `pose` | The pose of one person stays and nothing else: the prompt decides who, the clothes, the place | No |
+
+The first control in the file is the one used when the chat names none.
+
+A kind's name is a key you choose, and nothing in the code checks that a control
+called `pose` follows a pose. That is why the promise is written here: **use one of
+these names only for a control that keeps this promise**, so the chat can ask any
+model for the same thing. For something none of them describes (a normal map, a
+colour layout), pick a new name and add its one-sentence promise to `_CONTROL_HELP`
+in `src/easel/server.py`; without it the chat is told only that the control "follows
+the earlier image".
+
+`instruct` is the same contract under `operations`, with `max_pixels` in place of a
+strength:
+
+```yaml
+operations:
+  instruct:
+    folder: loras
+    file: mymodel-edit.safetensors
+    max_pixels: 2100000               # the largest image it takes
+    nodes: { ... }                    # `$image` is the earlier image, `$prompt` the instruction
+```
+
+It promises that what the written instruction says changes and the rest of the image
+stays, with no area marked. A model that reads the instruction where it reads any
+prompt uses no `$prompt` node: the instruction goes there anyway.
+
+### The rest of `model.yaml`
+
+- `library`: ComfyUI folders the chat may list and pick from. `model` fills a param
+  with one file; `lora` is a list of `{name, strength}` spliced on with `insert`.
+- `variants`: other files of the same model (a smaller quantisation, say), each with
+  the params and requirements that change with it. Name a variant after its file.
+- `custom_nodes`: for each custom-node repository in `comfyforge.json`, the node types
+  it provides, so `check_environment` can say what to install when one is missing.
+- `suggestions`: starter prompts for a chat's empty screen.
+
+## Check that it works
+
+Loading validates the shape of a package. Whether a capability keeps its promise can
+only be seen on a real ComfyUI with the model installed.
+
+1. **Load.** Run the tests (`pytest`): they load every package under `models/`.
+2. **Environment.** Call `check_environment` with `package` set to yours, against a
+   ComfyUI that has the files of `comfyforge.json`. It reports missing files, missing
+   node types and, for each capability, whether it can run.
+3. **Each capability, by its promise.** Render a few images and look at them:
+
+   | Capability | What to look at |
+   |---|---|
+   | `generate` | Every size of the list; each variant; with a LoRA if the package has `library.lora` |
+   | `inpaint` | The marked area changes and the rest looks the same: no shift in colour, no visible seam |
+   | `redraw` | Same composition; find the strength where details change and the subject does not |
+   | `upscale` | Sharper, and the same face, hands and small objects; lower the strength until they stop changing |
+   | `lines`, `depth`, `pose` | A source image and a prompt that asks for something different (another subject, another medium). What the kind promises stays; what it leaves free changes. Try the strength from low to high and keep the lowest that holds |
+   | a drawing | A real drawing from `sketch`, thin and thick pen. Things land where they were drawn, and the drawn lines do not show in the image |
+   | `instruct` | One instruction of each sort: a new colour, adding a thing, removing a thing, the background, the time of day, a person's expression. Then `upscale` of the result, and an image above `max_pixels` (it must be refused) |
+
+   Use at least two seeds before trusting a value. Test with inherited LoRAs too: an
+   edit of an image made with a style LoRA keeps that LoRA.
+4. **Through a chat.** Ask in plain words for what each capability does, without
+   naming it, and check that the chat picks the right tool and argument. The guide is
+   what makes this work.
+
+## Write down what was measured
+
+Two places, for two readers:
+
+- **`model.yaml`, as comments** next to each value: the machine and model file it was
+  measured on, the range tried, what happens at each end, and what was tried and
+  dropped. The next person to change the value reads this.
+- **`guide.md`, as instructions**: what a capability does badly with this model and
+  what to use instead ("removing a thing can come out half done: use `inpaint` on a
+  marked area"). The chat reads this and steers the user accordingly.
+
+A weakness that is written down is acceptable; one the chat walks into is not.
+
+## Before it ships
+
+- [ ] `pytest` passes and `ruff check` reports nothing new.
+- [ ] `comfyforge.json` lists every file and custom node the package names, each
+      custom node pinned to a commit.
+- [ ] `custom_nodes` in `model.yaml` maps each of those repositories to its node types.
+- [ ] Every declared capability was rendered on a real ComfyUI and looked at.
+- [ ] Measured values and their limits are in `model.yaml`; weaknesses are in `guide.md`.
+- [ ] The licence of the model and of each extra file is noted where the file is named.
+- [ ] `python -m easel.catalog` was run (it rewrites `models/index.json`) and the
+      package has its row in the README's "Supported models" table.
+- [ ] `status: tested`, once all of the above holds; `experimental` until then.
