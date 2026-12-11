@@ -207,6 +207,45 @@ async def test_an_image_that_does_not_exist_is_refused(world):  # noqa: F811
     assert summary["status"] == "error" and "no generation" in summary["error"]
 
 
+def test_krea2_lines_reads_edges_as_a_picture_of_the_prompt():
+    pkg = load_package(MODELS / "krea2")
+    spec = pkg.controls["lines"]
+    assert next(iter(pkg.controls)) == "depth"        # the default kind is as before
+    assert (spec.drawing_strength, spec.thin_drawing) == (0.7, True)
+    operation = pkg.operation(gen_mod.OPERATION)
+    graph, _ = gen_mod.build_graph(pkg, prompt="a cottage", seed=1)
+    control.apply(graph, spec, "easel-x.png", 1.0, operation=operation)
+    nodes = _by_type(graph)
+    sampler = nodes["KSampler"]["inputs"]
+    assert graph[sampler["model"][0]]["inputs"]["lora_name"] == "krea2_lineart_edit_v1.safetensors"
+    encode = nodes["TextEncodeKrea2OstrisEdit"]["inputs"]
+    assert encode["prompt"] == "a cottage"
+    assert graph[encode["image1"][0]]["class_type"] == "Canny"
+    assert nodes["ConditioningZeroOut"]["inputs"]["conditioning"] == sampler["positive"]
+
+    graph, _ = gen_mod.build_graph(pkg, prompt="a cottage", seed=1)
+    control.apply(graph, spec, "easel-x.png", 0.7, drawing=True, operation=operation)
+    nodes = _by_type(graph)
+    assert "Canny" not in nodes
+    assert graph[nodes["TextEncodeKrea2OstrisEdit"]["inputs"]["image1"][0]]["class_type"] == "LoadImage"
+
+
+@pytest.mark.parametrize("pen", [3, 9, 31])
+def test_a_drawing_is_made_thin_whatever_the_pen(tmp_path, pen):
+    import io
+
+    from PIL import Image, ImageDraw
+    sheet = Image.new("RGB", (400, 300), "white")
+    ImageDraw.Draw(sheet).line([(40, 150), (360, 150)], fill="black", width=pen)
+    sheet.save(tmp_path / "d.png")
+    as_drawn = Image.open(io.BytesIO(control.drawn(str(tmp_path / "d.png"), (400, 300)))).convert("L")
+    thin = Image.open(io.BytesIO(control.drawn(str(tmp_path / "d.png"), (400, 300), True))).convert("L")
+    column = lambda image: sum(image.getpixel((200, y)) > 127 for y in range(300))
+    assert column(as_drawn) == pen and column(thin) == control.THIN_LINE
+    row = [thin.getpixel((x, 150)) > 127 for x in range(400)]
+    assert all(row[60:340]) and not any(row[:20]) and not any(row[380:])   # still one line
+
+
 def test_a_drawing_goes_in_without_the_edge_detector():
     pkg = load_package(MODELS / "anima")
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)

@@ -204,6 +204,9 @@ class Control(BaseModel):
     #: The same for a drawing the user made (see the `sketch` tool), which has no
     #: detail to follow too closely. Omit for a control that cannot follow a drawing.
     drawing_strength: float | None = Field(gt=0, le=2, default=None)
+    #: Whether the lines of a drawing are made thin before it goes in, for a file
+    #: that paints a thick line into the image instead of following it.
+    thin_drawing: bool = False
     #: Other files `nodes` name outright: the model that reads the picture, say.
     needs: list[ModelFile] = Field(default_factory=list)
     nodes: dict[str, dict[str, Any]]

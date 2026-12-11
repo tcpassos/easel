@@ -23,7 +23,7 @@ from __future__ import annotations
 import io
 from typing import Any
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageMorph, ImageOps
 
 from easel.render import library, slots
 
@@ -156,12 +156,46 @@ def fitted(image_path: str, size: tuple[int, int]) -> bytes:
         return buffer.getvalue()
 
 
-def drawn(image_path: str, size: tuple[int, int]) -> bytes:
+#: How wide `drawn` leaves the lines it thins, in pixels.
+THIN_LINE = 3
+
+
+def _thinning() -> list[ImageMorph.MorphOp]:
+    """One pass for each of the eight ways a pixel can sit on the rim of a line: a
+    pixel is taken off where its neighbourhood matches, and taking one side at a time
+    never cuts a line in two."""
+    edge, corner = ("000", ".1.", "111"), (".00", "110", ".1.")
+    turns = []
+    for rows in (edge, corner):
+        for _ in range(4):
+            turns.append(rows)
+            rows = tuple("".join(rows[2 - column][row] for column in range(3)) for row in range(3))
+    return [ImageMorph.MorphOp(patterns=[f"1:({' '.join(rows)})->0"]) for rows in turns]
+
+
+def thinned(lines: Image.Image) -> Image.Image:
+    """White lines on black, each brought down to `THIN_LINE` pixels wide whatever
+    the pen that drew it: the middle of each line is kept and drawn again."""
+    work = lines.point(lambda value: 255 if value >= 128 else 0)
+    passes = _thinning()
+    changed = True
+    while changed:
+        changed = False
+        for step in passes:
+            count, work = step.apply(work)
+            changed = changed or count > 0
+    return work.filter(ImageFilter.MaxFilter(THIN_LINE))
+
+
+def drawn(image_path: str, size: tuple[int, int], thin: bool = False) -> bytes:
     """A drawing (dark lines on white) at `size`, as the white lines on black an edge
-    detector would have made of a picture."""
+    detector would have made of a picture. With `thin`, the lines are made as thin as
+    that detector's too."""
     with Image.open(image_path) as img:
         buffer = io.BytesIO()
         lines = ImageOps.invert(ImageOps.fit(img.convert("L"), size, Image.Resampling.LANCZOS))
+        if thin:
+            lines = thinned(lines)
         lines.convert("RGB").save(buffer, format="PNG")
         return buffer.getvalue()
 

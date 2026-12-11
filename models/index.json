@@ -97,7 +97,8 @@
       ],
       "controls": [
         "depth",
-        "pose"
+        "pose",
+        "lines"
       ],
       "vocabulary": null,
       "requirements": {
@@ -149,6 +150,10 @@
           {
             "category": "checkpoints",
             "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/Cierpliwy/krea2_lineart_edit/resolve/main/krea2_lineart_edit_v1.safetensors"
           },
           {
             "category": "loras",
@@ -216,6 +221,10 @@
               },
               {
                 "category": "loras",
+                "url": "https://huggingface.co/Cierpliwy/krea2_lineart_edit/resolve/main/krea2_lineart_edit_v1.safetensors"
+              },
+              {
+                "category": "loras",
                 "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
               }
             ],
@@ -279,6 +288,10 @@
               {
                 "category": "checkpoints",
                 "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/Cierpliwy/krea2_lineart_edit/resolve/main/krea2_lineart_edit_v1.safetensors"
               },
               {
                 "category": "loras",

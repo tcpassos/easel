@@ -267,6 +267,47 @@ controls:
     also:
       - {node: reference, into: {class_type: KSampler, input: positive}}
       - {node: reference, into: {class_type: ConditioningZeroOut, input: conditioning}}
+  lines:
+    # A LoRA for Krea 2 by Cierpliwy (trained on Krea 2 Raw, Krea 2 Community License)
+    # that takes line art as a reference picture of the prompt, through the same two
+    # Krea2OstrisEdit nodes as `pose`. Its page asks for the "Realistic Lineart"
+    # detector of comfyui_controlnet_aux; Canny does without that pack. Measured on a
+    # pod (L40S, Turbo fp8, 8 steps): at the thresholds the anima package uses (0.4
+    # and 0.8) a face leaves no line at all; at 0.1 and 0.3 the whole picture is
+    # followed, and foliage comes out speckled. The same at 0.7 and at 1. The
+    # "coarse" file of the same author did nothing this one does not. On Krea 2 Raw
+    # the picture comes out grainy with the lines painted on it.
+    folder: loras
+    file: krea2_lineart_edit_v1.safetensors
+    strength: 1.0
+    # A drawing: its lines are painted into the picture as drawn when they are thick
+    # (a 5 px pen, at 0.85 and at 1), so they go in thin. Thin, they still show
+    # faintly at 0.8 and at 1; at 0.7 a house and a cat came out clean on two seeds
+    # each, with the layout kept and the shapes a little freer.
+    drawing_strength: 0.7
+    thin_drawing: true
+    extract: edges        # a drawing made with `sketch` is lines already
+    nodes:
+      edges:
+        class_type: Canny
+        inputs: {image: $image, low_threshold: 0.1, high_threshold: 0.3}
+      encode:
+        class_type: TextEncodeKrea2OstrisEdit
+        inputs: {clip: $clip, prompt: $prompt, vae: $vae, image1: [edges, 0]}
+      reference:
+        class_type: FluxKontextMultiReferenceLatentMethod
+        inputs: {conditioning: [encode, 0], reference_latents_method: index_timestep_zero}
+      patch:
+        class_type: Krea2OstrisEditModelPatch
+        inputs: {model: $model, kv_cache: true}
+      lora:
+        class_type: LoraLoaderModelOnly
+        inputs: {model: [patch, 0], lora_name: $file, strength_model: $strength}
+    also:
+      - node: reference
+        into: {class_type: KSampler, input: positive}
+      - node: reference
+        into: {class_type: ConditioningZeroOut, input: conditioning}
 
 # Starter prompts for a chat's empty screen.
 suggestions:
