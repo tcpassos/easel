@@ -123,9 +123,26 @@ render; neither kind may be first in the file, since the first is the default.
 CFG around 4. easel runs Anima-Turbo at CFG 1, where a reference that lives only in
 the positive pass may weigh less. The Anima files and Identity Edit are non-commercial.
 
-**To measure first.** Anima: Role-Ref-KV v2.0 as `character`, then SnapRef v2s
-`style`. Krea 2: the Ostris style file with `kv_cache` off and on, then Identity Edit
-V2 on a photo and on an illustration.
+**Measured** (L40S, 11 December 2026; each candidate as one more control kind in a
+copy of the packages, with the node inputs its example workflow uses). One reference
+image, two new scenes each, one seed: enough to choose, not to tune.
+
+| Model | Kind | Candidate | Result |
+|---|---|---|---|
+| Anima | `character` | Role-Ref-KV v2.0, `inject: cond only`, strength 1 | The cleanest: hair, braid, eyepatch and eyes come back in a cafe and running on a beach, and the outfit changes when the prompt names one. `inject: both` gave the same picture. About 25 s |
+| Anima | `character` | SnapRef v2a and v2s, mode `char` | The character comes back as well; accessories (gloves) come along where the prompt dressed her otherwise |
+| Anima | `style` | SnapRef v2s, mode `style` | Pixel art carries over whole; monochrome ink carries to the background and the line while the subject keeps the colors the prompt names; a picture with little style of its own (a watercolor Anima made) changes almost nothing. Weight 2 is a little stronger than 1 |
+| Krea 2 | `style` | Ostris style reference | An ukiyo-e print and an impasto painting both carry over to a fox in the snow and a night market. `kv_cache` off and on look alike; on is a little faster (46 s against 52 s) |
+| Krea 2 | `character` | Identity Edit V2 (r64), `ref_boost` 2 | A woman from a studio photo comes back riding a bicycle, and a cartoon robot sitting on a bench. `beside` and `aligned` look alike on these. About 55 s |
+
+SnapRef's separate reference guidance (`ref_guidance_on`, 4.5) makes Anima-Turbo
+worse: flat, saturated colors, and the reference's outfit where the prompt gave
+another. The worry about CFG 1 did not hold: without it the reference already weighs
+enough.
+
+Not measured: more than one seed, a strength sweep, two references, a photo of a
+person as an Anima reference, and a reference together with a pose (one control a
+render).
 
 ## 4. An image of the user's as the source
 

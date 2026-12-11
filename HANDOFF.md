@@ -826,33 +826,46 @@ pod de teste subir.
   isso a força é do pacote (`expand: {max_pixels, strength}`, padrão 1; Anima 0,8),
   sem controle para o usuário. Os `max_pixels` se sustentaram. Detalhes em
   `docs/capability-gaps.md`, seção 2. Falta medir 50% por lado, se um dia interessar.
-- **Referência de personagem e de estilo, por começar.** É o gap seguinte
-  (`docs/capability-gaps.md`, seção 3) e depende de arquivos e nós de terceiros, então
-  não dá para escrever sem pod. Antes de qualquer código, rodar os candidatos direto
-  no ComfyUI e ver qual mantém o personagem ou o estilo: Role-Ref-KV v2.0 e SnapRef
-  v2s/v2a no Anima; `krea2_turbo_style_reference` (ostris) e Identity Edit V2
-  (conradlocke) no Krea 2. O desenho da interface (`character` e `style` como tipos
-  de `control`) só se discute depois dessa medida.
-- **`import_image` por URL, conferido em parte.** No pod, pelo chat: baixou uma imagem
-  de `raw.githubusercontent.com` e guardou em 1024x1024; recusou
-  `https://169.254.169.254/...` ("does not lead to a public address") e
-  `http://127.0.0.1:8188/...` ("must be an https address"). Falta: o CDN do Civitai,
-  um link que redireciona e o nome do próprio pod.
+- **Referência de personagem e de estilo, candidatos medidos.** Em 11/12/2026 num
+  L40S, com cada candidato como um tipo de controle a mais numa cópia dos pacotes
+  (nada disso está no repositório). Os resultados e os valores usados estão em
+  `docs/capability-gaps.md`, seção 3. Em resumo: no Anima, Role-Ref-KV v2.0 mantém a
+  personagem e deixa o prompt trocar a roupa, e o SnapRef v2s passa o estilo quando
+  ele é marcado; no Krea 2, Identity Edit V2 mantém a pessoa ou o personagem e o
+  arquivo de estilo do Ostris passa o estilo. Falta discutir o desenho (`character`
+  e `style` como tipos de `control`) antes de escrever.
+- **`import_image` por URL, conferido.** No pod, pelo chat: importou de
+  `raw.githubusercontent.com`, de um link do github.com que redireciona e do CDN do
+  Civitai (1080x1920 guardado em 768x1360), e o LLM local descreveu a imagem, ou
+  seja, a prévia chega a ele. Recusou `https://169.254.169.254/...` e
+  `http://127.0.0.1:8188/...`. **Aceitou o nome do próprio pod**
+  (`https://<pod>-8188.proxy.runpod.net/view?...`): o endereço do proxy do Runpod é
+  público, então a guarda não cobre esse caso. Não expõe nada novo enquanto a 8188
+  for pública; entra na conta se um dia ela ganhar senha.
 - **Página de `import_image`, conferida no Open WebUI 0.14.0.** O botão abre o seletor
   de arquivo dentro do quadro, e uma foto de 3000x2000 foi enviada direto ao easel
   pelo proxy do Runpod (POST 200); o `redraw` seguinte seguiu a composição. O Open
-  WebUI pede confirmação a cada ferramenta que a página chama, então a página só pede
-  `canvas_image` quando a importação já tem imagem (veio por URL). Falta: colar e
-  arrastar com a mão (só houve colagem sintética), o caminho pela ferramenta
-  `save_picture` com o diálogo de confirmação, e o Claude Desktop (stdio).
-- **Template de chat num pod novo.** Só foi conferido até `v0.3.16`; ele usa
-  `v0.3.18`. Conferir com `EASEL_REF=v0.4.0` (a tag atual) antes de apontar o
-  template para ela.
-- **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
-  acima de 1280x1024.
+  WebUI pede confirmação a cada ferramenta que a página chama; na `v0.4.0` a página
+  abre sem diálogo, porque só pede `canvas_image` quando a importação já tem imagem.
+  Com o envio direto bloqueado, a página cai em `save_picture`: o diálogo mostra o
+  base64 da imagem (feio, utilizável) e a importação é guardada ao confirmar. Falta:
+  colar e arrastar com a mão (só houve colagem sintética) e o Claude Desktop (stdio).
+- **Template de chat em `v0.4.0`.** Um pod criado pelo template com
+  `EASEL_REF=v0.4.0` subiu em cerca de 5 minutos e o chat usou as ferramentas novas.
+  O `CONFIG_URL` era um config de teste (Anima, Krea 2 e os candidatos de
+  referência), não o do template; o template continua em `v0.3.18`.
+- **`lines` do Krea 2, conferido.** Funciona na variante nvfp4, em `wide`
+  (1792x1024) e em `large` (2048x2048, 73 s). Com um LoRA de estilo junto as linhas
+  são seguidas, mas o efeito do LoRA quase some. Com outro controle não dá para
+  testar: é um controle por render.
 - **Referências de secret no template público.** Ver o que o Runpod faz para quem não
   tem secrets com esses nomes, antes de pensar em colocá-las lá.
-- **"image not found" do Civitai.** Confirmar que some num pod com as chaves.
+- **Civitai com as chaves.** Num pod com `CIVITAI_TOKEN` e
+  `CIVITAI_ACCOUNT_LEVEL=true`, a busca e o `get_image` responderam em três imagens.
+  O caso que respondia "image not found" não foi reproduzido: o id não foi guardado.
+- **Vistos de passagem no mesmo pod, sem investigar.** O Open WebUI mostrou "Image
+  unavailable" para imagens do Civitai embutidas na resposta, e apareceu uma vez
+  "Failed to connect to MCP server 'danbooru'" numa mensagem em que o easel respondeu.
 
 ### Detalhes que economizam tempo
 
