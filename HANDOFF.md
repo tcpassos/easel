@@ -663,6 +663,32 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       amarelo).
     - **Não testado:** `instruct` no Claude Desktop; tamanhos acima de ~1 MP no Anima.
       O nó do Anima tem o desenvolvimento pausado pelo autor e o v4 é "Preview".
+43. **Controle `lines` no Krea 2** (`main`, commit `884b57f`; ainda sem tag: o template
+    do chat continua em `v0.3.16` e só recebe isto com uma tag nova). O Krea 2 agora
+    segue as linhas de uma imagem e um desenho do `sketch`, como o Anima; as operações
+    e os controles dos dois pacotes ficaram iguais.
+    - LoRA `krea2_lineart_edit_v1` (Cierpliwy, Krea 2 Community License), pelos nós
+      do ostris que o `pose` já usa: nenhuma dependência nova. As linhas saem do
+      `Canny` em 0,1/0,3; nos limiares do Anima (0,4/0,8) um rosto não deixa linha
+      nenhuma. O detector "Realistic Lineart" que o autor recomenda é mais limpo, mas
+      traria o `comfyui_controlnet_aux`. `depth` continua sendo o controle padrão.
+    - **Desenho:** este LoRA pinta na imagem um traço grosso em vez de segui-lo. O
+      controle declara `thin_drawing: true` e o easel reduz o traço ao esqueleto e o
+      redesenha com 3 px, seja qual for o pincel (`control.thinned`, só Pillow). Força
+      padrão 0,7; em 0,8 ainda sobra risco fino. O Anima não usa o campo.
+    - Medido num pod (L40S, Turbo fp8), direto no ComfyUI e pelo easel, e pelo Open
+      WebUI: o LLM escolheu `lines` sozinho para "siga as linhas daquela imagem", e um
+      desenho feito na página `sketch` virou foto com cada coisa no lugar. A página
+      `sketch` funcionou no Open WebUI nesta versão (salva quando o ponteiro sai da
+      folha; o Open WebUI pede uma confirmação).
+    - Fraquezas: folhagem sai pontilhada com o Canny; num desenho, um círculo (o sol)
+      apareceu como um anel na foto; em 0,7 as formas ficam mais livres que o traço.
+      No Krea 2 Raw a imagem sai granulada com o traço pintado (o pacote só declara
+      variantes Turbo).
+    - Descartados: `NK2E` canny (nó novo, o autor chama de experimental) e
+      `tori29umai/krea2-controlnet` (segue só a silhueta; a versão de traço não saiu).
+    - **Não testado:** junto com LoRA de estilo ou com outro controle; a variante
+      nvfp4; tamanhos acima de 1280x1024; Claude Desktop.
 
 ## 6. O que falta
 
