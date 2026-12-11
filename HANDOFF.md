@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.18` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.4.0` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -715,17 +715,17 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     agentes sem rodar nada: variações, expandir, referência de personagem e de estilo,
     imagem do usuário como origem, fundo transparente, refazer rostos, mais de um
     controle, prompt por região. A decisão sobre variações foi adiada (seção 6).
-47. **`expand`, escrito e não medido** (`main`, depois da tag `v0.3.18`).
+47. **`expand`** (tag `v0.4.0`).
     `edit(id, "expand", sides=[...])` aumenta a tela em 30% por lado pedido, na grade
     de 16 px, e pinta a área nova pelo caminho do `inpaint`; a imagem antiga volta
-    intacta. Sem `strength`: abaixo de 1 o preenchimento apareceria. O pacote declara
-    `expand: {max_pixels}`. A máscara é própria (`edit_mod.expanded`): cheia em toda a
+    intacta. Quem chama não passa `strength`; o pacote declara
+    `expand: {max_pixels, strength}` (força padrão 1; Anima 0,8, medido). A máscara é própria (`edit_mod.expanded`): cheia em toda a
     área nova, sumindo em 64 px para dentro da imagem antiga; a `soft_mask` do
     `inpaint` deixaria o preenchimento vazar na emenda. A área nova é preenchida com a
     borda da imagem esticada, como o Fooocus. Uma revisão por agente trocou o limite
-    de `max_side` por `max_pixels` e tirou o `strength` da proposta inicial. Nunca
-    rodou num modelo: as medidas estão na seção 6.
-48. **Imagem de fora como origem, primeira parte** (`main`, depois da tag `v0.3.18`).
+    de `max_side` por `max_pixels` e tirou o `strength` da proposta inicial. Medido
+    num pod em 11/12/2026: os resultados estão na seção 6.
+48. **Imagem de fora como origem, primeira parte** (tag `v0.4.0`).
     `import_image(url)` baixa uma imagem que está online e grava uma geração pronta
     com `operation: "import"`, sem prompt nem seed, no modelo ativo. O `edit` de uma
     importação exige `prompt`. O código está em `src/easel/imports.py`, em duas partes
@@ -845,7 +845,9 @@ pod de teste subir.
   `canvas_image` quando a importação já tem imagem (veio por URL). Falta: colar e
   arrastar com a mão (só houve colagem sintética), o caminho pela ferramenta
   `save_picture` com o diálogo de confirmação, e o Claude Desktop (stdio).
-- **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
+- **Template de chat num pod novo.** Só foi conferido até `v0.3.16`; ele usa
+  `v0.3.18`. Conferir com `EASEL_REF=v0.4.0` (a tag atual) antes de apontar o
+  template para ela.
 - **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
   acima de 1280x1024.
 - **Referências de secret no template público.** Ver o que o Runpod faz para quem não
