@@ -148,6 +148,15 @@ As imagens geradas pelo plugin instalado ficam em
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
+- **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
+  só as variáveis deles deixa o pod sem acesso à conta do Civitai e do Hugging Face.
+  Um pod que o dono pede para usar leva, além das variáveis do template,
+  `CIVITAI_TOKEN={{ RUNPOD_SECRET_CIVITAI_TOKEN }}`,
+  `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` e `CIVITAI_ACCOUNT_LEVEL=true`. São
+  referências aos secrets da conta do Runpod, nunca os valores. Sem elas o servidor do
+  Civitai consulta no nível padrão do site e responde "image not found" para imagens
+  acima desse nível (visto em 11 de dezembro no pod `m22ug6p6tufjak`, já encerrado).
+  Pod de teste da sessão continua sem chaves.
 - **Docker Hub**: `tcpassos/comfyui-cloud` (`latest`, `cu130` e `bake-v1` com ComfyUI
   v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.8` (a 0.3.7 com Open WebUI 0.14.0; a 0.3.7 é a 0.3.6 mais o `provision.sh` com `subdir`; `latest` e `cu130` da base receberam a mesma camada). As versões
   do chat até 0.3.1 foram publicadas como `tcpassos/easel-stack`, que também guarda as
