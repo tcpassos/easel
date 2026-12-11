@@ -35,6 +35,8 @@ skill has not yet been exercised end to end by an agent.
 Supporting another image model means adding a folder under `models/`. No server code
 changes. [Adding an image model](docs/adding-a-model.md) says what the folder
 holds, what each capability promises and how to check a new model keeps the promise.
+[Image capabilities easel does not have yet](docs/capability-gaps.md) surveys what is
+missing and what could carry it.
 
 ## Supported models
 
