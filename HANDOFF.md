@@ -693,6 +693,13 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     `models/index.json`. O template não foi conferido num pod novo nas tags
     `v0.3.17` e `v0.3.18`; o código da `v0.3.17` foi testado pelo chat num pod que
     apontava para o commit.
+45. **Guia para adicionar um modelo** (`main`, commit `70ed43a`, depois da tag
+    `v0.3.18`; só documentação). `docs/adding-a-model.md`, ligado pelo README: o que a
+    pasta do pacote contém, o contrato que `controls` e `instruct` compartilham, o que
+    cada capacidade promete ao chat e como conferir num ComfyUI real. O nome de um
+    controle (`lines`, `depth`, `pose`) continua sendo convenção, não é verificado
+    pelo código: o guia é onde a promessa de cada nome está escrita. Formalizar isso
+    no código foi considerado e deixado de lado enquanto houver dois pacotes.
 
 ## 6. O que falta
 
