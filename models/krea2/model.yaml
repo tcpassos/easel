@@ -88,6 +88,10 @@ operations:
     strength: 0.2
     scale: 1.5
     max_side: 2048
+  # Make the picture wider or taller and paint the new area (`edit` with `sides`).
+  # Not measured yet: the limit is the one `instruct` was measured at.
+  expand:
+    max_pixels: 2100000
   # Change an earlier image by a written instruction, with no area marked. Krea 2
   # alone does not do it: the Identity Edit v1.2 LoRA by conradlocke (Krea 2 Community
   # License, as the model itself) does, with the two nodes of

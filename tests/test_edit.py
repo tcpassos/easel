@@ -116,6 +116,7 @@ def test_the_guide_lists_the_operations():
     lines = server._edit_lines(load_package(MODELS / "anima"))
     text = "\n".join(lines)
     assert "`inpaint`" in text and "`redraw`" in text and "up to 2048 px" in text
+    assert "`expand`" in text and "30%" in text and "Up to 1.4 megapixels" in text
 
 
 # ----- `edit` against a fake ComfyUI -------------------------------------------
@@ -253,3 +254,60 @@ async def test_redraw_takes_a_strength_and_refuses_a_bad_one(world):
     assert bad["status"] == "error"
     unknown = _summary(await server.edit(source.id, "outpaint"))
     assert unknown["status"] == "error" and "it can: inpaint, redraw, upscale" in unknown["error"]
+
+
+def test_expand_adds_a_part_of_each_side_asked_on_the_grid():
+    assert edit.expansion((1024, 1024), ["right"]) == (0, 0, 304, 0)
+    assert edit.expansion((896, 1152), ["left", "top"]) == (272, 352, 0, 0)
+    for bad in ([], None, "right", ["up"]):
+        with pytest.raises(ValueError):
+            edit.expansion((1024, 1024), bad)
+    with pytest.raises(ValueError, match="multiples of 16"):
+        edit.expansion((1000, 1024), ["right"])
+
+
+def test_the_expanded_image_keeps_the_picture_and_marks_all_the_new_area(tmp_path):
+    source = tmp_path / "old.png"
+    old = Image.new("RGB", (320, 256), (10, 200, 30))
+    old.putpixel((319, 100), (250, 0, 0))
+    old.save(source)
+    made = Image.open(io.BytesIO(edit.expanded(str(source), (0, 80, 96, 0))))
+    assert made.size == (416, 336) and made.mode == "RGBA"
+    # The old picture is where it was, to the pixel, and its edge fills the new area.
+    assert made.convert("RGB").crop((0, 80, 320, 336)).tobytes() == old.tobytes()
+    assert made.getpixel((400, 180))[:3] == (250, 0, 0)
+    alpha = made.getchannel("A")
+    # Transparent is repainted: all of the new area, to its last pixel...
+    assert alpha.crop((320, 0, 416, 336)).getextrema() == (0, 0)
+    assert alpha.crop((0, 0, 416, 80)).getextrema() == (0, 0)
+    # ...fading inside the old picture, which past the band is kept whole.
+    assert 0 < alpha.getpixel((319, 200)) < alpha.getpixel((290, 200)) < 255
+    assert 0 < alpha.getpixel((100, 80)) < alpha.getpixel((100, 110)) < 255
+    assert alpha.crop((0, 80 + 64, 320 - 64, 336)).getextrema() == (255, 255)
+
+
+@pytest.mark.asyncio
+async def test_expand_paints_the_new_side_at_full_strength(world):
+    fake, _, source = world
+    done = _summary(await server.edit(source.id, "expand", sides=["right"], prompt="1girl, room"))
+    assert done["status"] == "done" and done["operation"] == "expand"
+    assert done["sides"] == ["right"] and done["source_generation_id"] == source.id
+    assert (done["width"], done["height"], done["size"]) == (1168, 1152, "1168x1152")
+    assert fake.uploaded[0].size == (1168, 1152) and fake.uploaded[0].mode == "RGBA"
+    graph = fake.submitted[0]
+    assert graph["7"]["inputs"]["denoise"] == 1.0 and graph["4"]["inputs"]["text"] == "1girl, room"
+    kinds = {node["class_type"] for node in graph.values()}
+    assert {"SetLatentNoiseMask", "DifferentialDiffusion", "ImageCompositeMasked"} <= kinds
+
+
+@pytest.mark.asyncio
+async def test_expand_refuses_what_it_cannot_do(world):
+    _, _, source = world
+    for call, said in (
+            ({"sides": ["right"], "strength": 0.5}, "no strength"),
+            ({}, "'sides' says where"),
+            ({"sides": ["left", "right"]}, "fewer sides")):
+        refused = _summary(await server.edit(source.id, "expand", **call))
+        assert refused["status"] == "error" and said in refused["error"], refused
+    other = _summary(await server.edit(source.id, "redraw", sides=["right"]))
+    assert other["status"] == "error" and "'sides' is for" in other["error"]

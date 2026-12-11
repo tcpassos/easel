@@ -56,10 +56,14 @@ still running; whether the contact sheet shows in Open WebUI.
 InvokeAI and Krita AI Diffusion: drag the frame or extend the canvas, with a choice of
 how the new area is pre-filled. ComfyUI core has `ImagePadForOutpaint`.
 
+**Status.** Written and unit-tested, not yet run on a model: see "To measure".
+
 **For easel.** A new operation built by easel, `edit(id, "expand", sides=[…])`, with a
-fixed amount like Fooocus. It is the present `inpaint` graph on a padded image, with
-the new area and a soft band over the old edge as the mask. The package opts in with
-`expand: {strength, amount, max_side}`.
+fixed amount like Fooocus: 30% of the picture for each side, on the 16 px grid. It is
+the `inpaint` graph on a larger canvas filled with the picture's edge, with all the
+new area as the mask and the paint fading 64 px into the old picture. There is no
+strength: below 1 the fill would show. The package opts in with
+`expand: {max_pixels}`.
 
 Later a package could bring its own piece under the same promise:
 

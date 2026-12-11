@@ -43,6 +43,10 @@ EDIT_KINDS = {"inpaint": 1.0, "redraw": 0.6, "upscale": 0.35}
 #: Unlike the kinds above it is not built from ComfyUI's own nodes: the package says
 #: which file and which nodes do it (`Instruct`).
 INSTRUCT = "instruct"
+#: The key of the operation that makes the picture wider or taller and paints the new
+#: area. Built from ComfyUI's own nodes like the kinds above, but with no strength:
+#: the new area is always made from nothing.
+EXPAND = "expand"
 UPSCALE_SCALE = 1.5
 UPSCALE_MAX_SIDE = 2048
 
@@ -125,6 +129,14 @@ class Edit(BaseModel):
     #: `upscale` only: how many times larger, and the longest side it may reach.
     scale: float | None = Field(gt=1, le=4, default=None)
     max_side: int | None = Field(ge=64, default=None)
+
+
+class Expand(BaseModel):
+    """Making an earlier image wider or taller, built on the `generate` workflow like
+    an `Edit`: the old picture is kept and the new area is painted to go with it."""
+    model_config = ConfigDict(extra="forbid")
+    #: The largest image it makes, in pixels (width times height).
+    max_pixels: int = Field(gt=0)
 
 
 class LoaderInsert(BaseModel):
@@ -321,7 +333,7 @@ class ModelPackage(BaseModel):
     #: prompted in plain language only.
     vocabulary: str | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
-    operations: dict[str, Operation | Edit | Instruct]
+    operations: dict[str, Operation | Edit | Expand | Instruct]
     requirements: Requirements | None = None
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
@@ -377,10 +389,16 @@ class ModelPackage(BaseModel):
     def edit(self, name: str) -> Edit:
         found = self.edits()
         if name not in found:
-            can = [*found, *([INSTRUCT] if self.instruct() else [])]
+            can = [*found, *([EXPAND] if self.expand() else []),
+                   *([INSTRUCT] if self.instruct() else [])]
             raise PackageError(f"model '{self.name}' cannot '{name}' an image "
                                f"(it can: {', '.join(can) or 'only generate'})")
         return found[name]
+
+    def expand(self) -> Expand | None:
+        """How far this package makes an image wider or taller, if it does."""
+        op = self.operations.get(EXPAND)
+        return op if isinstance(op, Expand) else None
 
     def instruct(self) -> Instruct | None:
         """How this package changes an image by a written instruction, if it can."""
@@ -525,16 +543,21 @@ def _validate_edits(pkg: ModelPackage) -> None:
         if isinstance(spec, Instruct) != (name == INSTRUCT):
             raise PackageError(f"{pkg.name}: '{INSTRUCT}' is the operation that names a file "
                                f"and 'nodes', and the only one ('{name}')")
-    names = [name for name, op in pkg.operations.items() if isinstance(op, Edit)]
+        if isinstance(spec, Expand) != (name == EXPAND):
+            raise PackageError(f"{pkg.name}: '{EXPAND}' is the operation that takes "
+                               f"'max_pixels' and nothing else ('{name}')")
+    names = [name for name, op in pkg.operations.items() if isinstance(op, Edit | Expand)]
     if not names:
         return
     op = pkg.operations.get("generate")
     if not isinstance(op, Operation):
         raise PackageError(f"{pkg.name}: {', '.join(names)} need a 'generate' operation")
     for name in names:
+        if name == EXPAND:
+            continue
         if name not in EDIT_KINDS:
             raise PackageError(f"{pkg.name}: operation '{name}' needs a workflow, or is "
-                               f"one of: {', '.join(EDIT_KINDS)}")
+                               f"one of: {', '.join([*EDIT_KINDS, EXPAND])}")
         spec = pkg.operations[name]
         if name != "upscale" and (spec.scale is not None or spec.max_side is not None):
             raise PackageError(f"{pkg.name}.{name}: 'scale' and 'max_side' are for upscale")

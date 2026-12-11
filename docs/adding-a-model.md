@@ -74,16 +74,18 @@ package carries it out, and how well.
 
 There are two kinds of capability, and they ask different things of a package.
 
-### Built by easel: `inpaint`, `redraw`, `upscale`
+### Built by easel: `inpaint`, `redraw`, `upscale`, `expand`
 
 easel builds these itself on the `generate` workflow, with ComfyUI's own nodes. The
-package opts in and gives the default strength:
+package opts in and gives the default strength, or for `expand` the largest image it
+makes:
 
 ```yaml
 operations:
   inpaint: { strength: 1.0 }
   redraw:  { strength: 0.6 }
   upscale: { strength: 0.2, scale: 1.5, max_side: 2048 }
+  expand:  { max_pixels: 2100000 }
 ```
 
 | Operation | What it promises |
@@ -91,6 +93,7 @@ operations:
 | `inpaint` | Only the area the user painted changes; the rest is untouched |
 | `redraw` | The whole image again from the same composition, with new details |
 | `upscale` | The same image, larger, with the fine detail redone and nothing else changed |
+| `expand` | The picture grows on the sides asked; the new area goes with it and the old picture is untouched |
 
 They need the workflow to have one sampler, one VAE decode and one output node. A
 workflow built differently names its own nodes under `anchors` of `generate`.
@@ -201,6 +204,7 @@ only be seen on a real ComfyUI with the model installed.
    | `inpaint` | The marked area changes and the rest looks the same: no shift in colour, no visible seam |
    | `redraw` | Same composition; find the strength where details change and the subject does not |
    | `upscale` | Sharper, and the same face, hands and small objects; lower the strength until they stop changing |
+   | `expand` | One side and two, from each size: no visible seam, no second subject in the new area; raise `max_pixels` only as far as that holds |
    | `lines`, `depth`, `pose` | A source image and a prompt that asks for something different (another subject, another medium). What the kind promises stays; what it leaves free changes. Try the strength from low to high and keep the lowest that holds |
    | a drawing | A real drawing from `sketch`, thin and thick pen. Things land where they were drawn, and the drawn lines do not show in the image |
    | `instruct` | One instruction of each sort: a new colour, adding a thing, removing a thing, the background, the time of day, a person's expression. Then `upscale` of the result, and an image above `max_pixels` (it must be refused) |

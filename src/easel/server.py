@@ -16,7 +16,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import mcp_canvas
 from mcp.server.mcpserver import Image, MCPServer
@@ -273,6 +273,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
             summary["instruction"] = gen.instruction
     if gen.control:
         summary["control"] = gen.control
+    if gen.sides:
+        summary["sides"] = gen.sides
     if gen.operation == SKETCH:
         summary["operation"] = SKETCH
     if with_inputs:
@@ -732,8 +734,8 @@ _EDIT_HELP = {
 
 def _edit_lines(pkg: ModelPackage) -> list[str]:
     """What `edit` can do with this model, for the guide."""
-    found, told = pkg.edits(), pkg.instruct()
-    if not found and not told:
+    found, wider, told = pkg.edits(), pkg.expand(), pkg.instruct()
+    if not found and not wider and not told:
         return ["", "## Changing an earlier image",
                 "This model has no `edit` operations: render again with a revised prompt."]
     lines = ["", "## Changing an earlier image (`edit`)"]
@@ -741,6 +743,15 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
         extra = (f"; {spec.scale:g}x, up to {spec.max_side} px on the longest side"
                  if name == "upscale" else "")
         lines.append(f"- `{name}`: {_EDIT_HELP[name]} Default strength {spec.strength:g}{extra}.")
+    if wider:
+        lines.append(
+            f"- `{modelpkg.EXPAND}`: make the picture wider or taller and paint the new area "
+            "to go with it; the old picture stays as it is. Pass `sides`, a list of "
+            f"{', '.join(f'`{side}`' for side in edit_mod.SIDES)}: each one adds "
+            f"{edit_mod.EXPAND_PART:.0%} of the picture on that side. No `strength`. Write "
+            "the prompt for the whole picture as it will be: say what is in the new area, "
+            "and change the words for the framing when more of the subject will show. "
+            f"Up to {wider.max_pixels / 1e6:.1f} megapixels, so expand before `upscale`.")
     if told:
         lines.append(
             f"- `{modelpkg.INSTRUCT}`: change it as a written `instruction` says (\"Change the "
@@ -1378,6 +1389,44 @@ async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | No
                                 timeout=cfg.render_wait, **_tagging(pkg))
 
 
+async def _expand(pkg: ModelPackage, source: Generation, sides: list[str] | None,
+                  prompt: str | None, negative_prompt: str | None, seed: int | None,
+                  strength: float | None, params: dict[str, Any]) -> Generation:
+    """Make `source` wider or taller on the `sides` asked and paint the new area."""
+    cfg = settings()
+    spec = pkg.expand()
+    if spec is None:
+        pkg.edit(modelpkg.EXPAND)  # raises, saying what this model can do
+    if strength is not None:
+        raise RenderInputError(f"'{modelpkg.EXPAND}' has no strength: the new area is "
+                               "always painted from nothing")
+    pads = edit_mod.expansion((source.width, source.height), sides)
+    size = (source.width + pads[0] + pads[2], source.height + pads[1] + pads[3])
+    if size[0] * size[1] > spec.max_pixels:
+        raise RenderInputError(
+            f"this image is {source.width}x{source.height} and would become "
+            f"{size[0]}x{size[1]}; '{modelpkg.EXPAND}' makes up to {spec.max_pixels} "
+            "pixels." + (
+                f" It was enlarged from {source.source_id}: expand that one, then upscale "
+                "the result." if source.operation == "upscale" and source.source_id
+                else " Ask for fewer sides." if len(set(sides)) > 1 else ""))
+    data = await asyncio.to_thread(edit_mod.expanded, source.images[0], pads)
+    client = _client()
+    name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
+    anchors = pkg.operation(gen_mod.OPERATION).anchors
+    gen = await gen_mod.start(
+        client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
+        negative_prompt=(source.negative_prompt if negative_prompt is None
+                         else negative_prompt) if pkg.negative else None,
+        seed=seed, params=params or None, scene=source.scene, operation=modelpkg.EXPAND,
+        edit=lambda graph: edit_mod.apply(graph, anchors, modelpkg.EXPAND, name, 1.0),
+        record={"size": f"{size[0]}x{size[1]}", "width": size[0], "height": size[1],
+                "source_id": source.id, "sides": [s for s in edit_mod.SIDES if s in sides]})
+    _identify_files(pkg, gen.params)
+    return await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+                                timeout=cfg.render_wait, **_tagging(pkg))
+
+
 def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file: Path) -> bytes:
     """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work."""
     if kind == "inpaint":
@@ -1390,7 +1439,9 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                negative_prompt: str | None = None, seed: int | None = None,
                strength: float | None = None,
                params: dict[str, Any] | None = None,
-               instruction: str | None = None) -> list[Any]:
+               instruction: str | None = None,
+               sides: list[Literal["left", "right", "top", "bottom"]] | None = None,
+               ) -> list[Any]:
     """Change an earlier image, with the model that made it. `get_guide` lists the
     operations that model has.
 
@@ -1399,12 +1450,15 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         operation: `inpaint` repaints the area the user marked (call `mark_area` first
             and wait for them) and leaves the rest untouched. `redraw` makes the whole
             image again starting from it: same composition, new details. `upscale`
-            enlarges it and redoes the fine detail. `instruct` changes what
-            `instruction` says and keeps the rest, with no area marked.
+            enlarges it and redoes the fine detail. `expand` makes the picture wider
+            or taller on the `sides` given and paints the new area; the old picture
+            stays. `instruct` changes what `instruction` says and keeps the rest, with
+            no area marked.
         prompt: A full prompt for the image as it should be after the change, written
             the way `get_guide` says. For `inpaint`: the whole scene, with the marked
-            area described as it should now look. Omit to keep the image's own prompt
-            (the usual choice for `upscale`). For `instruct` it is not what changes
+            area described as it should now look. For `expand`: the whole picture as
+            it will be, saying what is in the new area. Omit to keep the image's own
+            prompt (the usual choice for `upscale`). For `instruct` it is not what changes
             the image: pass it only to keep the description up to date.
         negative_prompt: As for `render`. Omit to keep the image's own.
         seed: Omit for a fresh random seed.
@@ -1417,6 +1471,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         instruction: For `instruct` only, and required there: the change, as one short
             order that names the thing ("Change the car's paint to matte blue.",
             "Remove the bowl of oranges from the table."). One change at a time.
+        sides: For `expand` only, and required there: where the picture grows.
 
     Returns the same as `render`: a new generation with its own id. The earlier image
     is kept.
@@ -1436,6 +1491,11 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                                            merged))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
+        if operation == modelpkg.EXPAND:
+            return _report(await _expand(pkg, source, sides, prompt, negative_prompt, seed,
+                                         strength, merged))
+        if sides is not None:
+            raise RenderInputError(f"'sides' is for the operation '{modelpkg.EXPAND}'")
         spec = pkg.edit(operation)
         used = edit_mod.check_strength(spec.strength if strength is None else strength)
         size, mask_file = (source.width, source.height), canvas.mask_path(cfg.data_dir, source.id)

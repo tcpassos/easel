@@ -709,6 +709,21 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     controle (`lines`, `depth`, `pose`) continua sendo convenção, não é verificado
     pelo código: o guia é onde a promessa de cada nome está escrita. Formalizar isso
     no código foi considerado e deixado de lado enquanto houver dois pacotes.
+46. **Levantamento das lacunas de imagem** (`main`, commit `9a6d30a`; só
+    documentação). `docs/capability-gaps.md`, ligado pelo README, feito por quatro
+    agentes sem rodar nada: variações, expandir, referência de personagem e de estilo,
+    imagem do usuário como origem, fundo transparente, refazer rostos, mais de um
+    controle, prompt por região. A decisão sobre variações foi adiada (seção 6).
+47. **`expand`, escrito e não medido** (`main`, depois da tag `v0.3.18`).
+    `edit(id, "expand", sides=[...])` aumenta a tela em 30% por lado pedido, na grade
+    de 16 px, e pinta a área nova pelo caminho do `inpaint`; a imagem antiga volta
+    intacta. Sem `strength`: abaixo de 1 o preenchimento apareceria. O pacote declara
+    `expand: {max_pixels}`. A máscara é própria (`edit_mod.expanded`): cheia em toda a
+    área nova, sumindo em 64 px para dentro da imagem antiga; a `soft_mask` do
+    `inpaint` deixaria o preenchimento vazar na emenda. A área nova é preenchida com a
+    borda da imagem esticada, como o Fooocus. Uma revisão por agente trocou o limite
+    de `max_side` por `max_pixels` e tirou o `strength` da proposta inicial. Nunca
+    rodou num modelo: as medidas estão na seção 6.
 
 ## 6. O que falta
 
@@ -777,6 +792,13 @@ pod de teste subir.
   Já descartados: folha de contato (pequena demais para conferir a imagem), link que
   segura a resposta até a imagem ficar pronta, e `batch_size` do ComfyUI. Não há
   callback do MCP para o LLM, e o Open WebUI 0.14.0 descarta notificações de progresso.
+- **`expand` (expandir a imagem), escrito e não medido.** `edit(id, "expand",
+  sides=[...])` está no código com testes unitários, nos dois pacotes, e nunca rodou
+  num modelo. Medir, a partir de cada tamanho, com um lado e com dois: emenda visível,
+  segundo personagem na área nova, e se a borda esticada usada de preenchimento deixa
+  marca. O `max_pixels` do Anima (1,4 MP) é palpite: o Anima só foi testado até cerca
+  de 1 MP. O do Krea 2 (2,1 MP) é o do `instruct`. Enquanto isso não for medido, não
+  criar tag nem apontar o template para este código.
 - **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
 - **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
   acima de 1280x1024.

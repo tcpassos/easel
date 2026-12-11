@@ -1,4 +1,5 @@
-"""Operations on an earlier image: repaint a marked area, redraw it, enlarge it.
+"""Operations on an earlier image: repaint a marked area, redraw it, enlarge it, make
+it wider or taller.
 
 None of them has a workflow of its own. Each turns the package's filled `generate`
 graph into what it needs, with ComfyUI core nodes only, at the places the package's
@@ -14,6 +15,9 @@ removes the seam.
 `upscale` is `redraw` at a low strength on the image enlarged beforehand (see
 `enlarged`): the sampler redoes the fine detail at the new size and keeps the picture.
 
+`expand` is `inpaint` on a larger canvas (see `expanded`): the new area is the mask,
+at full strength, and the old picture is pasted back as it was.
+
 `instruct` is the one that is not core nodes: the package names the file and the nodes
 that change an image by a written instruction, and they are placed as a control's are.
 """
@@ -22,13 +26,22 @@ from __future__ import annotations
 import io
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from easel.modelpkg import Anchors
 from easel.render import control, library, slots
 
 #: Sides of an enlarged image are multiples of this, as the image models expect.
 SIDE_STEP = 16
+
+
+#: The sides `expand` can grow, how much of the picture each adds, and how far into
+#: the old picture the new paint fades (the old pixels come back whole past that).
+SIDES = ("left", "right", "top", "bottom")
+EXPAND_PART = 0.3
+EXPAND_BLEND = 64
+#: The operations that repaint what the uploaded image's alpha channel marks.
+MASKED = ("inpaint", "expand")
 
 
 def check_strength(strength: float) -> float:
@@ -67,8 +80,8 @@ def _fresh_ids(graph: dict):
 
 def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: float) -> None:
     """Rewire the filled `generate` graph in place for the operation `kind` on the
-    uploaded image `image_name`. For `inpaint` that file carries the mask in its alpha
-    channel (transparent is repainted)."""
+    uploaded image `image_name`. For `inpaint` and `expand` that file carries the mask
+    in its alpha channel (transparent is repainted)."""
     strength = check_strength(strength)
     latent = library.require_wire(graph, anchors.latent)
     model = library.require_wire(graph, anchors.model)
@@ -80,7 +93,7 @@ def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: f
     graph[encode] = {"class_type": "VAEEncode",
                      "inputs": {"pixels": [load, 0], "vae": graph[vae_node]["inputs"][vae_input]}}
     source = [encode, 0]
-    if kind == "inpaint":
+    if kind in MASKED:
         masked, gradual, paste = next(ids), next(ids), next(ids)
         graph[masked] = {"class_type": "SetLatentNoiseMask",
                          "inputs": {"samples": source, "mask": [load, 1]}}
@@ -95,6 +108,69 @@ def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: f
         graph[image[0]]["inputs"][image[1]] = [paste, 0]
     graph[latent[0]]["inputs"][latent[1]] = source
     slots.apply(graph, slots.resolve(graph, "anchors.denoise", anchors.denoise), strength)
+
+
+def expansion(size: tuple[int, int], sides: list[str]) -> tuple[int, int, int, int]:
+    """How many pixels `expand` adds on the left, top, right and bottom of an image of
+    `size`: `EXPAND_PART` of that dimension for each side asked, on the models' grid."""
+    if not sides or isinstance(sides, str):
+        raise ValueError(f"'sides' says where the image grows: a list of {', '.join(SIDES)}")
+    unknown = [side for side in sides if side not in SIDES]
+    if unknown:
+        raise ValueError(f"unknown side '{unknown[0]}'. Allowed: {', '.join(SIDES)}")
+    if size[0] % SIDE_STEP or size[1] % SIDE_STEP:
+        raise ValueError(f"this image is {size[0]}x{size[1]}; expand needs sides that are "
+                         f"multiples of {SIDE_STEP}")
+    wide, high = (max(SIDE_STEP, round(side * EXPAND_PART / SIDE_STEP) * SIDE_STEP)
+                  for side in size)
+    return (wide if "left" in sides else 0, high if "top" in sides else 0,
+            wide if "right" in sides else 0, high if "bottom" in sides else 0)
+
+
+def _fade(length: int, before: int, after: int) -> Image.Image:
+    """One line of the expand mask along a dimension of `length` old pixels with
+    `before` and `after` new ones: 255 over the new, fading to 0 inside the old."""
+    blend = min(EXPAND_BLEND, length // 2)
+    line = [255] * before + [0] * length + [255] * after
+    for step in range(blend):
+        value = round(255 * (1 - (step + 1) / (blend + 1)))
+        if before:
+            line[before + step] = value
+        if after:
+            line[before + length - 1 - step] = value
+    row = Image.new("L", (len(line), 1))
+    row.putdata(line)
+    return row
+
+
+def expanded(image_path: str, pads: tuple[int, int, int, int]) -> bytes:
+    """The image on a canvas grown by `pads` (left, top, right, bottom), as a PNG for
+    ComfyUI's `LoadImage` with the area to paint in its alpha channel. The new area
+    is all to paint and holds the picture's edge stretched out; the paint fades over
+    a band inside the old picture, so there is no line where they meet."""
+    left, top, right, bottom = pads
+    with Image.open(image_path) as img:
+        old = img.convert("RGB")
+    width, height = old.width + left + right, old.height + top + bottom
+    canvas = Image.new("RGB", (width, height))
+    canvas.paste(old, (left, top))
+    if left:
+        canvas.paste(old.crop((0, 0, 1, old.height)).resize((left, old.height)), (0, top))
+    if right:
+        canvas.paste(old.crop((old.width - 1, 0, old.width, old.height))
+                     .resize((right, old.height)), (left + old.width, top))
+    if top:
+        canvas.paste(canvas.crop((0, top, width, top + 1)).resize((width, top)), (0, 0))
+    if bottom:
+        last = top + old.height
+        canvas.paste(canvas.crop((0, last - 1, width, last)).resize((width, bottom)), (0, last))
+    across = _fade(old.width, left, right).resize((width, height))
+    down = _fade(old.height, top, bottom).rotate(-90, expand=True).resize((width, height))
+    paint = ImageChops.lighter(across, down)
+    canvas.putalpha(paint.point(lambda value: 255 - value))
+    buffer = io.BytesIO()
+    canvas.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def instruct(graph: dict, operation: Any, spec: Any, image_name: str, instruction: str,

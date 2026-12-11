@@ -200,6 +200,11 @@ the operations `get_guide` lists for the model:
   not; where it falls short, `inpaint` on a marked area is the surer way.
 - **"Keep it, but redo the details" / fix a rough render without losing the
   composition:** `edit` with `redraw`. A lower `strength` stays closer.
+- **"Wider" / "show more of the room" / "more sky above her" / "zoom out":** when
+  `get_guide` lists `expand` for the model, call `edit` with `expand` and the `sides`
+  that should grow. The picture stays and the new area is painted. Write the prompt
+  for the whole picture as it will be: say what is in the new area, and change the
+  framing words when more of the subject will show. Do it before `upscale`.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
   prompt. It runs once per image up to the model's limit.
 - **"Same pose, another character" / "this drawing, but in watercolour" / "keep the
