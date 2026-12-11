@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.15` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.16` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -72,7 +72,7 @@ data/                                          ignorado pelo git (imagens, datas
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
-| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw` ou `upscale` |
+| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale` ou `instruct` (mudança por instrução escrita) |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
 | `list_library` | Lista o que o ComfyUI tem instalado (modelos, LoRAs) |
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.15`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.16`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -632,6 +632,36 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - **Não testado:** o `sketch` no Open WebUI com esta versão (só nos testes);
       toque e caneta; se o Claude Desktop deixa a página ler recursos (lá o navegador
       já guarda o desenho); limpar a folha no Claude Desktop.
+42. **Edição por instrução, `instruct`** (tag `v0.3.16`, que o template do chat já usa;
+    commits `508c176` e `0492ca2`). `edit` ganhou a operação `instruct` e o argumento
+    `instruction`: muda o que a instrução diz e mantém o resto, sem área marcada. O
+    pacote declara como (`operations.instruct` no `model.yaml`: arquivo, nós e onde
+    ligam, como num controle); não há código por modelo.
+    - A instrução fica num campo próprio do registro; o `prompt` continua sendo a
+      descrição da imagem, para um `redraw` ou `upscale` posterior. Não aceita
+      `strength`. Recusa imagem acima do `max_pixels` do pacote, apontando a imagem
+      de onde um `upscale` veio. Os LoRAs da imagem de origem são herdados.
+      `check_environment` informa nós e arquivo (`edits_unavailable`, `edit:instruct`).
+    - **Krea 2:** LoRA `krea2_identity_edit_v1_2_r64` (conradlocke) com os nós de
+      `lbouaraba/comfyui-krea2edit`. Com os nós do ostris o mesmo LoRA não preserva a
+      imagem. Medido em Turbo fp8, Turbo nvfp4 e Raw, com LoRA herdado e empilhado.
+      Fraquezas: trocar o fundo inteiro e remover coisas podem sair pela metade; no
+      Raw, usar cfg 2 (em 3,5 exagera). Limite de 2,1 MP.
+    - **Anima:** `AnimaEdit_v4_pre` (crimsonblade455, no Civitai, público) com o nó
+      `AnimaRefAdapter` de `ElectronGirl/ComfyUI-Anima-Ref-Adapter`. A instrução entra
+      como o prompt, em dois blocos: tags de abertura (qualidade, `safe`, contagem) e a
+      ordem. Sem `safe`, uma remoção pôs uma personagem sugestiva na cena duas vezes
+      em três; o easel não impõe a tag, o guia manda. Remoção e "deixar de noite" não
+      funcionam bem: o guia manda usar `inpaint`. Limite de 1,1 MP.
+    - Alternativas medidas e descartadas no Anima: AnimaEdit v3 (faz menos de cada
+      coisa) e YAAE v0.2 com `ComfyUI-Cosmos-Reference` (quase nada muda no Turbo, e o
+      download exige login no Civitai). O v3 no Hugging Face é fechado.
+    - Testado pelo Open WebUI nos dois modelos: o LLM escolheu `instruct` sozinho e, no
+      Anima, escreveu as tags com `safe`.
+    - **Não testado:** um pod novo do template de chat baixando o arquivo do Civitai
+      sem `CIVITAI_TOKEN` (o link respondeu sem token, mas o download inteiro não foi
+      conferido); `instruct` no Claude Desktop; o nó do Anima tem o desenvolvimento
+      pausado pelo autor e o v4 é "Preview".
 
 ## 6. O que falta
 
