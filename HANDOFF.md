@@ -40,7 +40,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.17` |
+| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.3.18` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
@@ -144,7 +144,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.17`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.18`,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -663,8 +663,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       amarelo).
     - **Não testado:** `instruct` no Claude Desktop; tamanhos acima de ~1 MP no Anima.
       O nó do Anima tem o desenvolvimento pausado pelo autor e o v4 é "Preview".
-43. **Controle `lines` no Krea 2** (tag `v0.3.17`, que o template do chat já usa;
-    commit `884b57f`). O template não foi conferido num pod novo nesta tag. O Krea 2 agora
+43. **Controle `lines` no Krea 2** (tag `v0.3.17`; commit `884b57f`). O Krea 2 agora
     segue as linhas de uma imagem e um desenho do `sketch`, como o Anima; as operações
     e os controles dos dois pacotes ficaram iguais.
     - LoRA `krea2_lineart_edit_v1` (Cierpliwy, Krea 2 Community License), pelos nós
@@ -689,6 +688,11 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `tori29umai/krea2-controlnet` (segue só a silhueta; a versão de traço não saiu).
     - **Não testado:** junto com LoRA de estilo ou com outro controle; a variante
       nvfp4; tamanhos acima de 1280x1024; Claude Desktop.
+44. **Krea 2 marcado como `tested`** (tag `v0.3.18`, que o template do chat já usa;
+    commit `94d9ae9`). Muda o `status` no `model.yaml`, a tabela do README e o
+    `models/index.json`. O template não foi conferido num pod novo nas tags
+    `v0.3.17` e `v0.3.18`; o código da `v0.3.17` foi testado pelo chat num pod que
+    apontava para o commit.
 
 ## 6. O que falta
 
