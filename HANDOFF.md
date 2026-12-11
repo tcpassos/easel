@@ -799,6 +799,13 @@ pod de teste subir.
   marca. O `max_pixels` do Anima (1,4 MP) é palpite: o Anima só foi testado até cerca
   de 1 MP. O do Krea 2 (2,1 MP) é o do `instruct`. Enquanto isso não for medido, não
   criar tag nem apontar o template para este código.
+- **Referência de personagem e de estilo, por começar.** É o gap seguinte
+  (`docs/capability-gaps.md`, seção 3) e depende de arquivos e nós de terceiros, então
+  não dá para escrever sem pod. Antes de qualquer código, rodar os candidatos direto
+  no ComfyUI e ver qual mantém o personagem ou o estilo: Role-Ref-KV v2.0 e SnapRef
+  v2s/v2a no Anima; `krea2_turbo_style_reference` (ostris) e Identity Edit V2
+  (conradlocke) no Krea 2. O desenho da interface (`character` e `style` como tipos
+  de `control`) só se discute depois dessa medida.
 - **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
 - **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
   acima de 1280x1024.
