@@ -658,10 +658,11 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       download exige login no Civitai). O v3 no Hugging Face é fechado.
     - Testado pelo Open WebUI nos dois modelos: o LLM escolheu `instruct` sozinho e, no
       Anima, escreveu as tags com `safe`.
-    - **Não testado:** um pod novo do template de chat baixando o arquivo do Civitai
-      sem `CIVITAI_TOKEN` (o link respondeu sem token, mas o download inteiro não foi
-      conferido); `instruct` no Claude Desktop; o nó do Anima tem o desenvolvimento
-      pausado pelo autor e o v4 é "Preview".
+    - Um pod novo criado pelo template de chat em `v0.3.16` baixou o arquivo do Civitai
+      sem `CIVITAI_TOKEN`, e o `instruct` rodou pelo Open WebUI (casaco azul para
+      amarelo).
+    - **Não testado:** `instruct` no Claude Desktop; tamanhos acima de ~1 MP no Anima.
+      O nó do Anima tem o desenvolvimento pausado pelo autor e o v4 é "Preview".
 
 ## 6. O que falta
 
