@@ -1,0 +1,165 @@
+"""Bringing in an image easel did not make."""
+from __future__ import annotations
+
+import io
+import json
+
+import httpx
+import pytest
+from PIL import Image
+
+from easel import imports, server
+from easel.render import generate as gen_mod
+
+PUBLIC = "93.184.216.34"
+
+
+def _bytes(size=(640, 480), mode="RGB", fmt="PNG", colour=(10, 120, 200), **save) -> bytes:
+    buffer = io.BytesIO()
+    Image.new(mode, size, colour).save(buffer, format=fmt, **save)
+    return buffer.getvalue()
+
+
+def _host(answers: dict[str, dict], seen: list | None = None) -> httpx.MockTransport:
+    """A host that answers each `name/path` with `httpx.Response(**answer)`."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(**answers[request.headers["host"] + request.url.path])
+    return httpx.MockTransport(handler)
+
+
+def test_fetch_connects_to_the_address_it_checked():
+    seen: list[httpx.Request] = []
+    data = imports.fetch("https://pics.example/a.png#frag", resolver=lambda host: [PUBLIC],
+                         transport=_host({"pics.example/a.png": {"status_code": 200, "content": b"img"}},
+                                         seen))
+    assert data == b"img"
+    assert seen[0].url.host == PUBLIC and seen[0].headers["host"] == "pics.example"
+    assert seen[0].extensions["sni_hostname"] == "pics.example"
+    assert seen[0].headers["accept-encoding"] == "identity"
+
+
+@pytest.mark.parametrize("url", [
+    "http://pics.example/a.png",             # not https
+    "https://pics.example:8188/a.png",       # another port
+    "https://user:pw@pics.example/a.png",    # credentials
+    "https://127.0.0.1/a.png", "https://[::1]/a.png", "https://169.254.169.254/latest",
+    "https://10.0.0.5/a.png", "https://[::ffff:127.0.0.1]/a.png", "file:///etc/passwd",
+])
+def test_fetch_refuses_what_is_not_a_public_https_address(url):
+    def never(request):
+        raise AssertionError("no request may be made")
+    with pytest.raises(imports.ImportFailed):
+        imports.fetch(url, resolver=lambda host: [PUBLIC], transport=httpx.MockTransport(never))
+
+
+@pytest.mark.parametrize("addresses", [["127.0.0.1"], [PUBLIC, "10.1.2.3"], ["::1"], []])
+def test_fetch_refuses_a_name_that_answers_at_a_private_address(addresses):
+    def never(request):
+        raise AssertionError("no request may be made")
+    with pytest.raises(imports.ImportFailed, match="public address"):
+        imports.fetch("https://inside.example/a.png", resolver=lambda host: addresses,
+                      transport=httpx.MockTransport(never))
+
+
+def test_fetch_checks_every_redirect():
+    answers = {
+        "pics.example/a": {"status_code": 302, "headers": {"location": "https://cdn.example/b"}},
+        "cdn.example/b": {"status_code": 200, "content": b"img"},
+        "pics.example/in": {"status_code": 302, "headers": {"location": "https://inside.example/x"}},
+        "pics.example/http": {"status_code": 302, "headers": {"location": "http://cdn.example/b"}},
+        "pics.example/loop": {"status_code": 302, "headers": {"location": "/loop"}},
+    }
+    resolver = lambda host: ["127.0.0.1"] if host == "inside.example" else [PUBLIC]
+    assert imports.fetch("https://pics.example/a", resolver=resolver,
+                         transport=_host(answers)) == b"img"
+    for path, said in (("in", "public address"), ("http", "https"), ("loop", "too many")):
+        with pytest.raises(imports.ImportFailed, match=said):
+            imports.fetch(f"https://pics.example/{path}", resolver=resolver,
+                          transport=_host(answers))
+
+
+def test_fetch_stops_at_the_size_limit_and_on_an_error(monkeypatch):
+    monkeypatch.setattr(imports, "MAX_BYTES", 100)
+    answers = {
+        "pics.example/said": {"status_code": 200, "headers": {"content-length": "5000"}, "content": b"x"},
+        "pics.example/unsaid": {"status_code": 200, "content": b"x" * 500},
+        "pics.example/gone": {"status_code": 404},
+    }
+    for path, said in (("said", "larger than"), ("unsaid", "larger than"), ("gone", "HTTP 404")):
+        with pytest.raises(imports.ImportFailed, match=said):
+            imports.fetch(f"https://pics.example/{path}", resolver=lambda host: [PUBLIC],
+                          transport=_host(answers))
+
+
+def test_the_stored_size_keeps_the_proportions_on_the_grid():
+    assert imports.stored_size((4000, 3000), 1024 * 1024) == (1184, 880)
+    assert imports.stored_size((300, 300), 1024 * 1024) == (1024, 1024)
+    assert imports.stored_size((4000, 400), 1024 * 1024) == (3232, 320)
+    assert imports.stored_size((10000, 100), 1024 * 1024)[1] == imports.MIN_SIDE
+
+
+def test_prepared_is_upright_opaque_and_without_metadata():
+    exif = Image.Exif()
+    exif[0x0112] = 6                       # rotated: the picture is really 480x640
+    exif[0x010F] = "a camera"
+    upright = imports.prepared(_bytes(fmt="JPEG", exif=exif), 640 * 480)
+    assert upright.size == (480, 640) and upright.mode == "RGB" and not upright.getexif()
+    clear = imports.prepared(_bytes(mode="RGBA", colour=(0, 0, 0, 0)), 640 * 480)
+    assert clear.getpixel((5, 5)) == (255, 255, 255)        # transparent goes onto white
+    assert imports.prepared(_bytes(fmt="WEBP"), 640 * 480).size == (640, 480)
+
+
+def test_prepared_refuses_what_is_not_a_picture_it_takes(monkeypatch):
+    for data in (b"<html>not an image</html>", _bytes(fmt="GIF"), _bytes(fmt="BMP"), b""):
+        with pytest.raises(imports.ImportFailed):
+            imports.prepared(data, 640 * 480)
+    monkeypatch.setattr(imports, "MAX_PIXELS", 1000)
+    with pytest.raises(imports.ImportFailed, match="too large"):
+        imports.prepared(_bytes(), 640 * 480)
+
+
+# ----- the tool -------------------------------------------------------------------
+
+@pytest.fixture
+def world(monkeypatch, tmp_path):
+    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    monkeypatch.setattr(imports, "fetch", lambda url: _bytes((1600, 1200), fmt="JPEG"))
+    return server.settings()
+
+
+def _summary(result) -> dict:
+    return json.loads(result[0])
+
+
+@pytest.mark.asyncio
+async def test_import_image_stores_a_finished_generation(world):
+    result = await server.import_image("https://pics.example/a.jpg", package="anima")
+    told = _summary(result)
+    assert told["status"] == "done" and told["operation"] == "import" and told["model"] == "anima"
+    assert (told["width"], told["height"], told["size"]) == (1168, 880, "1168x880")
+    assert "has no prompt" in told["next"] and len(result) == 2      # with a preview
+    gen = gen_mod.load_generation(world.generations_dir, told["generation_id"])
+    assert gen.prompt == "" and Image.open(gen.images[0]).size == (1168, 880)
+    page, _ = gen_mod.list_generations(world.generations_dir)
+    assert page[0]["operation"] == "import"
+
+
+@pytest.mark.asyncio
+async def test_import_image_says_why_it_could_not(world, monkeypatch):
+    def refuse(url):
+        raise imports.ImportFailed("the link does not lead to a public address")
+    monkeypatch.setattr(imports, "fetch", refuse)
+    told = _summary(await server.import_image("https://127.0.0.1/a.png", package="anima"))
+    assert told["status"] == "error" and "public address" in told["error"]
+
+
+@pytest.mark.asyncio
+async def test_an_edit_of_an_imported_image_needs_a_prompt(world):
+    source = _summary(await server.import_image("https://pics.example/a.jpg", package="anima"))
+    for operation in ("redraw", "upscale", "instruct", "expand"):
+        told = _summary(await server.edit(source["generation_id"], operation))
+        assert told["status"] == "error" and "has no prompt" in told["error"], operation

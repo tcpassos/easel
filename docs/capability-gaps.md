@@ -122,6 +122,15 @@ V2 on a photo and on an illustration.
 a drawing from `sketch`. A photo attached in the chat cannot be edited or followed.
 Everything else on this page gets more useful once this exists.
 
+**Status.** The first part is written: `import_image(url)` brings in an image that is
+online (design D below, with the guards), on a core any other way in can end in. It
+is unit-tested and has not fetched from a real host. The page for a file of the
+user's (design A) is not written. A review found what A needs beyond this table: the
+page's frame may connect only to hosts easel declares, the image route takes no
+uploads and its signature cannot be made one-use, only `/images/` reaches easel from
+the browser in the chat image, and over stdio there is no HTTP at all, so the page
+needs a second way to hand the bytes over.
+
 **In the code.** `save_sketch` already does what an import needs: a PNG in the images
 folder and a finished generation record. An import is the same with another
 `operation`, a package chosen at import time, a size brought to a multiple of 16 under

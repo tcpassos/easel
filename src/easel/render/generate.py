@@ -178,6 +178,7 @@ def list_generations(generations_dir: Path, *, query: str | None = None,
     page = [
         {
             "generation_id": gen.id,
+            "operation": gen.operation,
             "status": gen.status,
             "created_at": gen.created_at,
             "seed": gen.seed,

@@ -13,7 +13,7 @@ Tem dois usos. Como **plugin do Claude Code**, e como o motor do **chat que dese
 da imagem `tcpassos/comfyui-cloud-chat` (seção 6), onde um LLM local o chama por HTTP.
 As partes:
 
-- um **servidor MCP** em Python (stdio ou HTTP), com doze ferramentas para o agente;
+- um **servidor MCP** em Python (stdio ou HTTP), com treze ferramentas para o agente;
 - duas **skills**: `generate-image` (do pedido à imagem) e `setup-environment`
   (preparar e desligar o ComfyUI, local ou num pod do Runpod).
 
@@ -64,7 +64,7 @@ tests/                                         229 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
-### As doze ferramentas
+### As treze ferramentas
 
 | Ferramenta | Para quê |
 |---|---|
@@ -72,7 +72,8 @@ data/                                          ignorado pelo git (imagens, datas
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
-| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale` ou `instruct` (mudança por instrução escrita) |
+| `import_image` | Traz uma imagem que está online, pelo link, para o `edit` mudar ou o `render` seguir |
+| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale`, `expand` (mais larga ou mais alta) ou `instruct` (mudança por instrução escrita) |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
 | `list_library` | Lista o que o ComfyUI tem instalado (modelos, LoRAs) |
@@ -724,6 +725,27 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     borda da imagem esticada, como o Fooocus. Uma revisão por agente trocou o limite
     de `max_side` por `max_pixels` e tirou o `strength` da proposta inicial. Nunca
     rodou num modelo: as medidas estão na seção 6.
+48. **Imagem de fora como origem, primeira parte** (`main`, depois da tag `v0.3.18`).
+    `import_image(url)` baixa uma imagem que está online e grava uma geração pronta
+    com `operation: "import"`, sem prompt nem seed, no modelo ativo. O `edit` de uma
+    importação exige `prompt`. O código está em `src/easel/imports.py`, em duas partes
+    para que qualquer outra entrada termine no mesmo lugar:
+    - `fetch`: só https na porta 443, sem usuário e senha no link; resolve o nome,
+      recusa qualquer endereço que não seja público e conecta no endereço conferido;
+      até 3 redirecionamentos, cada um conferido de novo; limite de 20 MB e de 30 s.
+      Não usa proxy do ambiente, porque um proxy resolveria o nome outra vez. O motivo
+      da guarda: o endereço vem do LLM, e o pod tem serviços locais sem senha
+      (ComfyUI, llama-server, servidor do Civitai).
+    - `prepared`: só PNG, JPEG e WebP, até 50 MP; primeiro quadro; orientação do EXIF
+      aplicada; transparência sobre branco; mesmas proporções, área do tamanho padrão
+      do pacote, lados em múltiplos de 16. Grava um PNG novo, sem os metadados do
+      arquivo, e não guarda o original.
+    Falta a segunda parte, a página para o usuário enviar um arquivo dele (modo novo no
+    mcp-canvas, rota de envio no easel, caminho sem HTTP para o stdio); o que ela
+    exige está em `docs/capability-gaps.md`, seção 4. Depois dela `url` passa a ser
+    opcional na mesma ferramenta. **Privacidade:** cada `edit` copia a imagem de origem
+    para a pasta de entrada do ComfyUI, e a porta 8188 segue sem senha (item 3 do
+    trabalho técnico); com imagens do usuário isso pesa mais.
 
 ## 6. O que falta
 
@@ -806,6 +828,12 @@ pod de teste subir.
   v2s/v2a no Anima; `krea2_turbo_style_reference` (ostris) e Identity Edit V2
   (conradlocke) no Krea 2. O desenho da interface (`character` e `style` como tipos
   de `control`) só se discute depois dessa medida.
+- **`import_image` nunca baixou de um host real.** Os testes usam um transporte
+  simulado; a conexão no endereço conferido, com o certificado validado pelo nome
+  (`sni_hostname`), só foi lida no código do httpcore. Conferir num pod: uma imagem
+  do CDN do Civitai e uma de outro site, um link que redireciona, e que
+  `https://127.0.0.1/...` e o nome do próprio pod são recusados. Ver também se a
+  prévia devolvida chega ao LLM local, que precisa dela para escrever o prompt.
 - **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
 - **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
   acima de 1280x1024.

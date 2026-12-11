@@ -22,7 +22,7 @@ import mcp_canvas
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import CallToolResult, TextContent
 
-from easel import canvas, choices, connection, images, modelpkg, sources
+from easel import canvas, choices, connection, images, imports, modelpkg, sources
 from easel import install as install_mod
 from easel.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from easel.render import control as control_mod
@@ -275,8 +275,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         summary["control"] = gen.control
     if gen.sides:
         summary["sides"] = gen.sides
-    if gen.operation == SKETCH:
-        summary["operation"] = SKETCH
+    if gen.operation in (SKETCH, IMPORT):
+        summary["operation"] = gen.operation
     if with_inputs:
         summary["scene"] = gen.scene
         summary["prompt"] = gen.prompt
@@ -286,6 +286,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
     elif gen.status == "failed":
         summary["error"] = gen.error
     else:
+        if gen.operation == IMPORT:
+            summary["next"] = _IMPORT_NEXT
         summary["image_path"] = gen.images[0]
         url = _image_url(gen.images[0])
         if url:
@@ -350,6 +352,7 @@ async def get_guide(package: str | None = None) -> str:
     lines += _library_lines(pkg)
     lines += _control_lines(pkg)
     lines += _edit_lines(pkg)
+    lines += _import_lines(pkg)
     if pkg.vocabulary:
         lines += ["", f"## Tags (`{pkg.vocabulary}`)",
                   "The tag tools come from the mcp-danbooru server, not from easel:",
@@ -758,6 +761,18 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
             "car's paint to matte blue.\") and keep the rest, with no area marked. No "
             f"`strength`. Images up to {told.max_pixels / 1e6:.1f} megapixels.")
     return lines
+
+
+def _import_lines(pkg: ModelPackage) -> list[str]:
+    """How an image easel did not make becomes one it can work on, for the guide."""
+    if not (pkg.edits() or pkg.expand() or pkg.instruct() or pkg.controls):
+        return []
+    return ["", "## An image that is online (`import_image`)",
+            "When the user gives the link of an image and wants to work from it, call",
+            "`import_image` with the address of the image file. It returns a",
+            "`generation_id` that `edit` and `control` take like any other. That image has",
+            "no prompt: when you `edit` it, pass a full `prompt` describing it as it should",
+            "be, from what you see in the preview."]
 
 
 _CONTROL_HELP = {
@@ -1187,6 +1202,12 @@ def saved_strokes(sheet_id: str) -> str:
 #: The `operation` of a drawing the user made on the `sketch` page. It is kept like a
 #: generation, so `render` can follow it and `get_generation` can show it.
 SKETCH = "sketch"
+#: The `operation` of an image easel did not make: brought in with `import_image`.
+#: It has a size and a model to change it with, and no prompt, seed or params.
+IMPORT = "import"
+_IMPORT_NEXT = ("This image was brought in, not rendered: it has no prompt. To change it, "
+                "call `edit` with a full `prompt` describing it as it should be. To make a "
+                "new image that follows it, call `render` with `control`.")
 
 
 def _done_generation(generation_id: str, *, editable: bool = False) -> Generation:
@@ -1340,6 +1361,47 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
                        "message": "Drawing saved. Now say in the chat what it is."})
 
 
+@mcp.tool(structured_output=False)
+async def import_image(url: str, package: str | None = None) -> list[Any]:
+    """Bring in an image that is online, so `edit` can change it and `render` can
+    follow it with `control`. Use it when the user gives the link of an image and
+    wants to work from that image. The image is stored at a size the model works at,
+    with its proportions kept.
+
+    Args:
+        url: The https address of the image file itself (PNG, JPEG or WebP), not of a
+            page that shows it.
+        package: The model that will work on it, when get_guide listed more than one.
+
+    Returns the same as `render`: a generation with its own id, and a preview. It has
+    no prompt: describe the image yourself when you pass it to `edit`.
+    """
+    cfg = settings()
+    try:
+        pkg, _ = await active_package(package=package)
+        width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
+        data = await asyncio.to_thread(imports.fetch, url)
+        image = await asyncio.to_thread(imports.prepared, data, width * height)
+        gen = _save_import(cfg, pkg.name, image)
+    except (PackageChoice, PackageError, ComfyError, imports.ImportFailed, OSError) as exc:
+        return _fail(exc)
+    return _report(gen)
+
+
+def _save_import(cfg: PluginSettings, model: str, image: Any) -> Generation:
+    """Store a prepared picture as a finished generation of `model`."""
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    gen_id = gen_mod.new_generation_id()
+    path = cfg.images_dir / f"{gen_id}.png"
+    image.save(path, format="PNG")
+    gen = Generation(
+        id=gen_id, model=model, operation=IMPORT, status="done", prompt_id="", prompt="",
+        seed=0, size=f"{image.width}x{image.height}", width=image.width,
+        height=image.height, images=[str(path)])
+    gen_mod.save_generation(cfg.generations_dir, gen)
+    return gen
+
+
 async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | None,
                     prompt: str | None, seed: int | None, strength: float | None,
                     params: dict[str, Any]) -> Generation:
@@ -1486,6 +1548,10 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         kept = {k: v for k, v in source.params.items() if allowed is None or k in allowed}
         merged = {**kept, **(params or {})}
         pkg, _ = await active_package(merged, package=source.model)
+        if source.operation == IMPORT and not (prompt or "").strip():
+            raise RenderInputError(
+                "this image was brought in and has no prompt: pass `prompt` with a full "
+                "description of it as it should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
             return _report(await _instruct(pkg, source, instruction, prompt, seed, strength,
                                            merged))

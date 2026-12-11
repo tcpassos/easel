@@ -218,6 +218,12 @@ the operations `get_guide` lists for the model:
   so describe a scene that fits them. If the result keeps things the prompt changed
   (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
   to 1.
+- **"Change this image: <link>" / "same pose as <link>":** call `import_image` with
+  the address of the image file, then use the `generation_id` it returns with `edit`
+  or with `render` and `control`, as for an image you rendered. It has no prompt:
+  for `edit`, write one that describes the image as it should be, from the preview.
+  A photo the user only attached to the chat has no link: say that you can work from
+  an image that is online, and ask for its link.
 - **"Let me draw the pose" / "I'll sketch where things go":** when `get_guide` has
   "Following an earlier image", call `sketch` (with the `size` the image should have),
   ask the user to draw and to say what the drawing is, then `render` with that size
