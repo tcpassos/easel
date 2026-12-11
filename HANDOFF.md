@@ -760,6 +760,30 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1.
 
+### Medidas que esperam um pod
+
+Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez que um
+pod de teste subir.
+
+- **Variações (`render` com `count`), decisão adiada.** O levantamento está em
+  `docs/capability-gaps.md`, seção 1. A proposta revista (gerações separadas com seeds
+  em sequência, volta na primeira pronta com as demais em `pending`, concluidor em
+  segundo plano, correção de ids e seeds) custa mais do que um parâmetro. A alternativa
+  é só a skill pedir N `render` em sequência. Para decidir, medir:
+  - tempo total de 4 imagens com a fila cheia contra 4 `render` em sequência, no Anima
+    e no Krea 2 (a fila cheia dá para simular enfileirando direto no ComfyUI);
+  - se o LLM local altera o prompt entre as chamadas (comparar os prompts gravados);
+  - se o Open WebUI mostra cada imagem quando o LLM a recebe ou só no fim da resposta.
+  Já descartados: folha de contato (pequena demais para conferir a imagem), link que
+  segura a resposta até a imagem ficar pronta, e `batch_size` do ComfyUI. Não há
+  callback do MCP para o LLM, e o Open WebUI 0.14.0 descarta notificações de progresso.
+- **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
+- **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
+  acima de 1280x1024.
+- **Referências de secret no template público.** Ver o que o Runpod faz para quem não
+  tem secrets com esses nomes, antes de pensar em colocá-las lá.
+- **"image not found" do Civitai.** Confirmar que some num pod com as chaves.
+
 ### Detalhes que economizam tempo
 
 - No Git Bash desta máquina, heredocs com aspas triplas ou barras invertidas falham ou
