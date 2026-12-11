@@ -9,12 +9,22 @@ A browser does not send an `Authorization` header when it opens a link or shows 
 The signing key is derived from the HTTP token, so a URL never reveals the token and
 a new token invalidates every URL handed out before. Without a token (a server bound
 to loopback), the route needs no signature, the same trust as the MCP endpoint.
+
+The same path takes a picture of the user's the other way: `POST /images/<file>?key=`
+with the picture as the body, from the page `import_image` opens. That key is not a
+signature: it is made for one picture, lives a few minutes and is kept in memory (see
+`Uploads`). The page runs in a frame with no origin of its own, so the route answers
+its preflight and lets any origin read the answer; the key is the whole credential.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
+import secrets
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote
@@ -72,19 +82,95 @@ def url_for(image_path: str, public_url: str, key: bytes) -> str | None:
     return f"{url}?sig={sign(name, key)}" if key else url
 
 
-class ImageRoute:
-    """ASGI app serving `GET /images/<file>` from one folder."""
+class UploadRefused(ValueError):
+    """A picture sent to the route was not taken; the message is for the user."""
 
-    def __init__(self, images_dir: Path, key: bytes) -> None:
+
+class Uploads:
+    """The pictures the route is waiting for: one key each, for a while.
+
+    `open` is called when a page is shown; `take` when the page sends the picture.
+    `store(name, data)` keeps it and returns what the page is told. A picture may be
+    sent again while its key lives, and then replaces the one before."""
+
+    #: Seconds a key lives, how many can be open at once, and the largest body taken.
+    LIFETIME = 15 * 60
+    OPEN_AT_ONCE = 8
+
+    def __init__(self, store: Callable[[str, bytes], dict[str, Any]], max_bytes: int) -> None:
+        self.store = store
+        self.max_bytes = max_bytes
+        self._open: dict[str, tuple[str, float]] = {}
+
+    def open(self, name: str) -> str:
+        """A fresh key for the picture that will be stored as `name`."""
+        now = time.monotonic()
+        self._open = {n: (k, until) for n, (k, until) in self._open.items() if until > now}
+        while len(self._open) >= self.OPEN_AT_ONCE:
+            del self._open[next(iter(self._open))]
+        key = secrets.token_urlsafe(18)
+        self._open[name] = (key, now + self.LIFETIME)
+        return key
+
+    def expects(self, name: str, key: str) -> bool:
+        found = self._open.get(name)
+        return (found is not None and found[1] > time.monotonic()
+                and hmac.compare_digest(found[0].encode(), key.encode()))
+
+
+#: What a page in a frame with no origin needs to be allowed to send and to read.
+_CORS = [(b"access-control-allow-origin", b"*")]
+_PREFLIGHT = [*_CORS, (b"access-control-allow-methods", b"POST"),
+              (b"access-control-allow-headers", b"content-type"),
+              (b"access-control-max-age", b"600")]
+
+
+class ImageRoute:
+    """ASGI app serving `GET /images/<file>` from one folder and, with `uploads`,
+    taking `POST /images/<file>?key=` for the pictures it is waiting for."""
+
+    def __init__(self, images_dir: Path, key: bytes, uploads: Uploads | None = None) -> None:
         self.images_dir = images_dir
         self.key = key
+        self.uploads = uploads
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
-        status, headers, body = self._respond(scope)
+        if self.uploads is not None and scope.get("method") in ("POST", "OPTIONS"):
+            status, headers, body = await self._take(scope, receive)
+        else:
+            status, headers, body = self._respond(scope)
         await send({"type": "http.response.start", "status": status, "headers": [
             (b"content-length", str(len(body)).encode()), *headers]})
         await send({"type": "http.response.body",
                     "body": b"" if scope.get("method") == "HEAD" else body})
+
+    async def _take(self, scope: dict[str, Any], receive: Any,
+                    ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        name = scope["path"][len(PREFIX):]
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        if not self.uploads.expects(name, (query.get("key") or [""])[0]):
+            # The same answer to a preflight and to the picture: nothing to learn here.
+            return self._told(403, {"error": "this page has expired: ask for it again"})
+        if scope["method"] == "OPTIONS":
+            return 204, _PREFLIGHT, b""
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                return self._told(400, {"error": "the picture did not arrive whole"})
+            body += message.get("body", b"")
+            if len(body) > self.uploads.max_bytes:
+                return self._told(413, {"error": "the picture is too large"})
+            if not message.get("more_body"):
+                break
+        try:
+            return self._told(200, self.uploads.store(name, bytes(body)))
+        except UploadRefused as exc:
+            return self._told(422, {"error": str(exc)})
+
+    @staticmethod
+    def _told(status: int, answer: dict[str, Any]) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        return status, [(b"content-type", b"application/json"), *_CORS], json.dumps(answer).encode()
 
     def _respond(self, scope: dict[str, Any]) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
         text = [(b"content-type", b"text/plain")]

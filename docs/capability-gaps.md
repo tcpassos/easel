@@ -122,14 +122,17 @@ V2 on a photo and on an illustration.
 a drawing from `sketch`. A photo attached in the chat cannot be edited or followed.
 Everything else on this page gets more useful once this exists.
 
-**Status.** The first part is written: `import_image(url)` brings in an image that is
-online (design D below, with the guards), on a core any other way in can end in. It
-is unit-tested and has not fetched from a real host. The page for a file of the
-user's (design A) is not written. A review found what A needs beyond this table: the
-page's frame may connect only to hosts easel declares, the image route takes no
-uploads and its signature cannot be made one-use, only `/images/` reaches easel from
-the browser in the chat image, and over stdio there is no HTTP at all, so the page
-needs a second way to hand the bytes over.
+**Status.** Written as one tool, `import_image`: with `url` it brings in an image that
+is online (design D below, with the guards); without it, a page lets the user give a
+file (design A; the page is mcp-canvas's `picture` mode). Both end in the same core.
+What A needed beyond this table: the page's frame may connect only to hosts easel
+declares, so easel declares its public address on the page's resource; the picture
+goes to `POST /images/<id>.png?key=`, the one prefix that reaches easel from the
+browser in the chat image, with a key made for that picture and kept in memory; and
+where the page cannot connect (the frame forbids it, or easel runs over stdio) it
+hands the picture to a tool of its own instead, without being told to. Checked with
+the real page in a frame with no origin against easel over HTTP, both ways. Not yet
+seen inside Open WebUI or Claude Desktop, and never fetched from a real host.
 
 **In the code.** `save_sketch` already does what an import needs: a PNG in the images
 folder and a finished generation record. An import is the same with another

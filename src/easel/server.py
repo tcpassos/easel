@@ -8,6 +8,7 @@ stdout belongs to the MCP protocol, so logging goes to stderr.
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -17,10 +18,11 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import mcp_canvas
 from mcp.server.mcpserver import Image, MCPServer
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent
 
 from easel import canvas, choices, connection, images, imports, modelpkg, sources
 from easel import install as install_mod
@@ -767,12 +769,14 @@ def _import_lines(pkg: ModelPackage) -> list[str]:
     """How an image easel did not make becomes one it can work on, for the guide."""
     if not (pkg.edits() or pkg.expand() or pkg.instruct() or pkg.controls):
         return []
-    return ["", "## An image that is online (`import_image`)",
-            "When the user gives the link of an image and wants to work from it, call",
-            "`import_image` with the address of the image file. It returns a",
-            "`generation_id` that `edit` and `control` take like any other. That image has",
-            "no prompt: when you `edit` it, pass a full `prompt` describing it as it should",
-            "be, from what you see in the preview."]
+    return ["", "## An image easel did not make (`import_image`)",
+            "To work from a picture of the user's, call `import_image` with nothing: a page",
+            "appears in the chat where they choose it. A picture only attached to the chat",
+            "does not reach easel. For an image that is online, pass the address of the",
+            "image file as `url`. Either way you get a `generation_id` that `edit` and",
+            "`control` take like any other; after the user has chosen, `get_generation`",
+            "shows you the picture. It has no prompt: when you `edit` it, pass a full",
+            "`prompt` describing it as it should be, from what you see."]
 
 
 _CONTROL_HELP = {
@@ -1218,7 +1222,9 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
                 ": the drawing has not been saved yet. Ask the user to draw on the sheet "
                 "(it is saved when their mouse comes back to the chat; on a touch screen, with "
                 "the Done button)"
-                if generation_id in _open_sketches else ""))
+                if generation_id in _open_sketches else
+                ": the picture has not arrived yet. Ask the user to choose it on the page"
+                if generation_id in _open_imports else ""))
     if editable and gen.operation == SKETCH:
         raise canvas.MaskError("this is a drawing: follow it with `render` and `control`")
     if gen.status != "done" or not gen.images:
@@ -1361,37 +1367,76 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
                        "message": "Drawing saved. Now say in the chat what it is."})
 
 
-@mcp.tool(structured_output=False)
-async def import_image(url: str, package: str | None = None) -> list[Any]:
-    """Bring in an image that is online, so `edit` can change it and `render` can
-    follow it with `control`. Use it when the user gives the link of an image and
-    wants to work from that image. The image is stored at a size the model works at,
-    with its proportions kept.
+#: The largest picture the page sends, a side: enough for any size a model works at.
+PICTURE_SIDE = 2048
+#: Ids `import_image` handed out in this run, with the model each picture is for and
+#: the area it is stored at.
+_open_imports: dict[str, tuple[str, int]] = {}
+
+
+@mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
+                "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
+async def import_image(url: str | None = None, package: str | None = None) -> CallToolResult:
+    """Bring in an image easel did not make, so `edit` can change it and `render` can
+    follow it with `control`. With `url` it takes an image that is online. Without it,
+    a page is shown in the chat where the user chooses, pastes or drops a picture of
+    their own: call it that way when they want to work from a picture they have, then
+    wait for them to say it is there. The image is stored at a size the model works
+    at, with its proportions kept.
 
     Args:
         url: The https address of the image file itself (PNG, JPEG or WebP), not of a
-            page that shows it.
+            page that shows it. Omit to let the user give a file.
         package: The model that will work on it, when get_guide listed more than one.
 
-    Returns the same as `render`: a generation with its own id, and a preview. It has
-    no prompt: describe the image yourself when you pass it to `edit`.
+    Returns a `generation_id`. With `url` the image is there at once, with a preview.
+    Without it, call `get_generation` with that id once the user has given the
+    picture, to see it. It has no prompt: describe the image yourself when you pass
+    it to `edit`.
     """
     cfg = settings()
     try:
         pkg, _ = await active_package(package=package)
         width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
-        data = await asyncio.to_thread(imports.fetch, url)
-        image = await asyncio.to_thread(imports.prepared, data, width * height)
-        gen = _save_import(cfg, pkg.name, image)
+        import_id = gen_mod.new_generation_id()
+        gen = None
+        if url is not None:
+            data = await asyncio.to_thread(imports.fetch, url)
+            image = await asyncio.to_thread(imports.prepared, data, width * height)
+            gen = _save_import(cfg, pkg.name, image, import_id)
     except (PackageChoice, PackageError, ComfyError, imports.ImportFailed, OSError) as exc:
-        return _fail(exc)
-    return _report(gen)
+        return CallToolResult(is_error=True, content=[TextContent(
+            type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
+    while len(_open_imports) >= 32:
+        del _open_imports[next(iter(_open_imports))]
+    _open_imports[import_id] = (pkg.name, width * height)
+    save_url = None
+    if cfg.transport == "http" and cfg.public_url:
+        name = f"{import_id}.png"
+        save_url = f"{cfg.public_url}{images.PREFIX}{name}?key={uploads.open(name)}"
+    config = mcp_canvas.canvas_config(
+        "picture", max_width=PICTURE_SIDE, max_height=PICTURE_SIDE, save_tool="save_picture",
+        save_arguments={"import_id": import_id}, save_url=save_url,
+        image=canvas.canvas_jpeg(gen.images[0])[0] if gen else None,
+        image_tool="canvas_image", image_arguments={"generation_id": import_id})
+    if gen is None:
+        text, meta = mcp_canvas.tool_result(
+            config, status="waiting", generation_id=import_id,
+            next="A page is on screen where the user chooses a picture. Ask them to "
+                 "choose it and to say what they want done with it. When they have, "
+                 "call `get_generation` with this id to see the picture.")
+        return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+    summary, *preview = _report(gen)
+    text, meta = mcp_canvas.tool_result(config, **json.loads(summary))
+    return CallToolResult(meta=meta, content=[
+        TextContent(type="text", text=text),
+        *(ImageContent(type="image", mimeType="image/jpeg",
+                       data=base64.b64encode(image.data).decode("ascii")) for image in preview)])
 
 
-def _save_import(cfg: PluginSettings, model: str, image: Any) -> Generation:
-    """Store a prepared picture as a finished generation of `model`."""
+def _save_import(cfg: PluginSettings, model: str, image: Any, gen_id: str) -> Generation:
+    """Store a prepared picture as the finished generation `gen_id` of `model`."""
     cfg.images_dir.mkdir(parents=True, exist_ok=True)
-    gen_id = gen_mod.new_generation_id()
     path = cfg.images_dir / f"{gen_id}.png"
     image.save(path, format="PNG")
     gen = Generation(
@@ -1400,6 +1445,37 @@ def _save_import(cfg: PluginSettings, model: str, image: Any) -> Generation:
         height=image.height, images=[str(path)])
     gen_mod.save_generation(cfg.generations_dir, gen)
     return gen
+
+
+def _take_import(import_id: str, data: bytes) -> dict[str, Any]:
+    """Store the picture the user gave for `import_id`. Raises `images.UploadRefused`."""
+    opened = _open_imports.get(canvas.safe_id(import_id))
+    if opened is None:
+        raise images.UploadRefused("this page has expired: ask for it again")
+    model, area = opened
+    try:
+        gen = _save_import(settings(), model, imports.prepared(data, area), import_id)
+    except (imports.ImportFailed, OSError) as exc:
+        raise images.UploadRefused(str(exc)) from exc
+    return {"generation_id": gen.id, "width": gen.width, "height": gen.height,
+            "message": "Picture saved. Now say in the chat what to do with it."}
+
+
+#: The pictures the image route is waiting for (see `images.Uploads`): a page sends
+#: its picture there when the chat program lets it, and to `save_picture` when not.
+uploads = images.Uploads(lambda name, data: _take_import(Path(name).stem, data),
+                         imports.MAX_BYTES)
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
+def save_picture(import_id: str, picture: dict[str, str]) -> str:
+    """For the picture page, not for the assistant: store the picture the user gave.
+    `picture` is the file as mcp-canvas sends it: its MIME type and its bytes in base64."""
+    try:
+        data = base64.b64decode(picture.get("data", ""), validate=True)
+        return json.dumps(_take_import(import_id, data))
+    except (images.UploadRefused, canvas.MaskError, ValueError) as exc:
+        return json.dumps({"error": str(exc)})
 
 
 async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | None,
@@ -1597,6 +1673,16 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
     return _report(gen)
 
 
+def _let_the_page_send(public_url: str) -> None:
+    """Declare, on the page's resource, the one host the page may connect to: where it
+    sends a picture of the user's. A chat program lets a page connect nowhere else."""
+    if not public_url:
+        return
+    parts = urlsplit(public_url)
+    resource = mcp._resource_manager._resources[canvas.RESOURCE_URI]
+    resource.meta = {"ui": {"csp": {"connectDomains": [f"{parts.scheme}://{parts.netloc}"]}}}
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -1613,8 +1699,9 @@ def main() -> None:
     try:
         if cfg.public_url:
             connection.normalize(cfg.public_url)
+        _let_the_page_send(cfg.public_url)
         app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token,
-                             images_dir=cfg.images_dir)
+                             images_dir=cfg.images_dir, uploads=uploads)
     except http.HttpConfigError as exc:
         sys.exit(f"easel: {exc}")
     except connection.ConnectionError_ as exc:

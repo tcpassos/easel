@@ -72,7 +72,7 @@ data/                                          ignorado pelo git (imagens, datas
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
-| `import_image` | Traz uma imagem que está online, pelo link, para o `edit` mudar ou o `render` seguir |
+| `import_image` | Traz uma imagem que o easel não fez, para o `edit` mudar ou o `render` seguir: uma foto do usuário, escolhida numa página no chat, ou uma imagem online, pelo link |
 | `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale`, `expand` (mais larga ou mais alta) ou `instruct` (mudança por instrução escrita) |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
@@ -84,8 +84,8 @@ data/                                          ignorado pelo git (imagens, datas
 
 A página do pincel e do desenho é um MCP App (`ui://easel/canvas`). Ela vem do pacote
 [mcp-canvas](https://github.com/tcpassos/mcp-canvas), uma dependência do easel, e tem
-três ferramentas só dela, que o chat esconde do agente: `canvas_image`, `save_mask` e
-`save_sketch`.
+quatro ferramentas só dela, que o chat esconde do agente: `canvas_image`, `save_mask`,
+`save_sketch` e `save_picture`.
 
 `get_guide`, `render`, `check_environment`, `list_library`, `install_file` e `use_file`
 aceitam `package`, o nome do pacote. Só é preciso quando o ComfyUI tem arquivos de mais
@@ -740,10 +740,23 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       aplicada; transparência sobre branco; mesmas proporções, área do tamanho padrão
       do pacote, lados em múltiplos de 16. Grava um PNG novo, sem os metadados do
       arquivo, e não guarda o original.
-    Falta a segunda parte, a página para o usuário enviar um arquivo dele (modo novo no
-    mcp-canvas, rota de envio no easel, caminho sem HTTP para o stdio); o que ela
-    exige está em `docs/capability-gaps.md`, seção 4. Depois dela `url` passa a ser
-    opcional na mesma ferramenta. **Privacidade:** cada `edit` copia a imagem de origem
+    **Segunda parte, a foto do próprio usuário:** `import_image()` sem `url` abre a
+    página do mcp-canvas no modo novo `picture` (escolher arquivo, colar ou arrastar; a
+    página reduz a imagem e salva sozinha). O envio tem dois caminhos e a página troca
+    sozinha: com HTTP e `EASEL_PUBLIC_URL`, ela manda os bytes para
+    `POST /images/<id>.png?key=<chave>`; se a conexão não puder ser feita (o quadro do
+    chat proíbe, ou o easel está em stdio), chama a ferramenta `save_picture`. A chave
+    é feita para aquela imagem, vale 15 minutos e fica em memória (`images.Uploads`);
+    a rota responde ao preflight e libera qualquer origem, porque a página roda num
+    quadro sem origem. Para o Open WebUI permitir a conexão, o easel declara o próprio
+    endereço público em `_meta.ui.csp.connectDomains` do recurso da página
+    (`_let_the_page_send`, chamado no `main`). O nginx da imagem de chat já encaminha
+    `/images/` sem limite de corpo, então a imagem de chat não muda. O easel aponta
+    para o mcp-canvas `7fb4c1f`. No mcp-canvas o
+    modo ficou geral, sem nada do easel: envia PNG quando há transparência e JPEG
+    quando não; o fundo branco e o tamanho final são decisões do easel
+    (`imports.prepared`). Conferido com a página real num quadro sem origem contra o
+    easel em HTTP, com a conexão permitida e proibida. **Privacidade:** cada `edit` copia a imagem de origem
     para a pasta de entrada do ComfyUI, e a porta 8188 segue sem senha (item 3 do
     trabalho técnico); com imagens do usuário isso pesa mais.
 
@@ -834,6 +847,13 @@ pod de teste subir.
   do CDN do Civitai e uma de outro site, um link que redireciona, e que
   `https://127.0.0.1/...` e o nome do próprio pod são recusados. Ver também se a
   prévia devolvida chega ao LLM local, que precisa dela para escrever o prompt.
+- **A página de `import_image` nunca rodou num chat de verdade.** Conferir no Open
+  WebUI: se o botão abre o seletor de arquivo dentro do quadro, se colar funciona
+  (o quadro precisa de foco), se arrastar chega à página ou o Open WebUI captura o
+  gesto, se o envio direto passa (CSP declarada, proxy do Runpod) ou cai na
+  ferramenta, e nesse caso se o diálogo de confirmação com a imagem em base64 é
+  usável. No Claude Desktop (stdio): o caminho pela ferramenta e o tamanho que ele
+  aceita num argumento.
 - **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
 - **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
   acima de 1280x1024.

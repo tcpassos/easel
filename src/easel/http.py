@@ -97,11 +97,11 @@ class _Routes:
 
 
 def build_app(server: Any, *, host: str, token: str, images_dir: Path | None = None,
-              path: str = "/mcp") -> ASGIApp:
+              uploads: images.Uploads | None = None, path: str = "/mcp") -> ASGIApp:
     """The MCP server's streamable HTTP app, behind the token when one is set.
 
     With `images_dir`, `/images/<file>` serves generated images to signed URLs
-    (see easel.images)."""
+    (see easel.images), and with `uploads` takes the pictures it is waiting for."""
     check_config(host, token)
     app: ASGIApp = server.streamable_http_app(streamable_http_path=path, host=host)
     if token:
@@ -110,5 +110,5 @@ def build_app(server: Any, *, host: str, token: str, images_dir: Path | None = N
         logger.warning("serving MCP over HTTP on %s without a token; only this machine "
                        "can reach it", host)
     if images_dir is not None:
-        app = _Routes(app, images.ImageRoute(images_dir, images.signing_key(token)))
+        app = _Routes(app, images.ImageRoute(images_dir, images.signing_key(token), uploads))
     return app
