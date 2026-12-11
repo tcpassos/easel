@@ -11,7 +11,7 @@
 name: krea2
 title: Krea 2
 description: Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.
-status: experimental    # tested | experimental
+status: tested          # tested | experimental
 negative: false         # the workflow zeroes the negative conditioning
 
 # What a machine needs to run this package, with its default model file. The disk

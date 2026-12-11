@@ -83,7 +83,7 @@
       "name": "krea2",
       "title": "Krea 2",
       "description": "Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.",
-      "status": "experimental",
+      "status": "tested",
       "operations": [
         "generate",
         "inpaint",
