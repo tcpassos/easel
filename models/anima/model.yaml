@@ -69,10 +69,12 @@ operations:
     scale: 1.5
     max_side: 2048
   # Make the picture wider or taller and paint the new area (`edit` with `sides`).
-  # Not measured yet: Anima is tested up to about 1 megapixel, and one side on any of
-  # its sizes makes about 1.35.
+  # Measured: one side on any of its sizes makes about 1.35 megapixels, with no seam.
+  # At full strength Anima draws a second head above a character when the picture
+  # grows upward; at 0.8 it does not, and at 0.7 the stretched fill starts to show.
   expand:
     max_pixels: 1400000
+    strength: 0.8
   # Change an earlier image by a written instruction, with no area marked. Anima
   # alone does not do it: AnimaEdit v4 Preview by crimsonblade455 does (a derivative
   # of Anima, under its non-commercial licence), read by the AnimaRefAdapter node of

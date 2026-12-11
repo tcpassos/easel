@@ -179,6 +179,7 @@ async def test_without_a_link_the_user_gives_the_picture_on_a_page(world):
     assert told["status"] == "waiting" and len(result.content) == 1
     config = result.meta["mcp-canvas"]
     assert config["mode"] == "picture" and "image" not in config
+    assert "imageTool" not in config  # nothing to fetch yet: the page must not ask
     assert config["saveTool"] == {"name": "save_picture", "arguments": {"import_id": import_id}}
     # Until the picture is there, the id says so instead of "no generation".
     waiting = _summary(await server.edit(import_id, "redraw", prompt="a cat"))

@@ -239,3 +239,6 @@ the operations `get_guide` lists for the model:
 
 "Five variations" means five scene sheets that differ on a named axis, and five
 renders one after another. Do not put several scenes in one prompt.
+
+"Four of the same" / "a few to choose from" means the same sheet and the same prompt,
+word for word, rendered that many times with no seed, one after another.

@@ -287,7 +287,7 @@ def test_the_expanded_image_keeps_the_picture_and_marks_all_the_new_area(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_expand_paints_the_new_side_at_full_strength(world):
+async def test_expand_paints_the_new_side_at_the_strength_the_package_gives(world):
     fake, _, source = world
     done = _summary(await server.edit(source.id, "expand", sides=["right"], prompt="1girl, room"))
     assert done["status"] == "done" and done["operation"] == "expand"
@@ -295,7 +295,7 @@ async def test_expand_paints_the_new_side_at_full_strength(world):
     assert (done["width"], done["height"], done["size"]) == (1168, 1152, "1168x1152")
     assert fake.uploaded[0].size == (1168, 1152) and fake.uploaded[0].mode == "RGBA"
     graph = fake.submitted[0]
-    assert graph["7"]["inputs"]["denoise"] == 1.0 and graph["4"]["inputs"]["text"] == "1girl, room"
+    assert graph["7"]["inputs"]["denoise"] == 0.8 and graph["4"]["inputs"]["text"] == "1girl, room"
     kinds = {node["class_type"] for node in graph.values()}
     assert {"SetLatentNoiseMask", "DifferentialDiffusion", "ImageCompositeMasked"} <= kinds
 

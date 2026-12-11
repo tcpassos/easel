@@ -1418,7 +1418,10 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
         "picture", max_width=PICTURE_SIDE, max_height=PICTURE_SIDE, save_tool="save_picture",
         save_arguments={"import_id": import_id}, save_url=save_url,
         image=canvas.canvas_jpeg(gen.images[0])[0] if gen else None,
-        image_tool="canvas_image", image_arguments={"generation_id": import_id})
+        # Asked for only when there is a picture: a host may ask the user before
+        # each call a page makes.
+        image_tool="canvas_image" if gen else None,
+        image_arguments={"generation_id": import_id} if gen else None)
     if gen is None:
         text, meta = mcp_canvas.tool_result(
             config, status="waiting", generation_id=import_id,
@@ -1536,8 +1539,8 @@ async def _expand(pkg: ModelPackage, source: Generation, sides: list[str] | None
     if spec is None:
         pkg.edit(modelpkg.EXPAND)  # raises, saying what this model can do
     if strength is not None:
-        raise RenderInputError(f"'{modelpkg.EXPAND}' has no strength: the new area is "
-                               "always painted from nothing")
+        raise RenderInputError(f"'{modelpkg.EXPAND}' takes no strength: the model's "
+                               "package sets how the new area is painted")
     pads = edit_mod.expansion((source.width, source.height), sides)
     size = (source.width + pads[0] + pads[2], source.height + pads[1] + pads[3])
     if size[0] * size[1] > spec.max_pixels:
@@ -1557,7 +1560,7 @@ async def _expand(pkg: ModelPackage, source: Generation, sides: list[str] | None
         negative_prompt=(source.negative_prompt if negative_prompt is None
                          else negative_prompt) if pkg.negative else None,
         seed=seed, params=params or None, scene=source.scene, operation=modelpkg.EXPAND,
-        edit=lambda graph: edit_mod.apply(graph, anchors, modelpkg.EXPAND, name, 1.0),
+        edit=lambda graph: edit_mod.apply(graph, anchors, modelpkg.EXPAND, name, spec.strength),
         record={"size": f"{size[0]}x{size[1]}", "width": size[0], "height": size[1],
                 "source_id": source.id, "sides": [s for s in edit_mod.SIDES if s in sides]})
     _identify_files(pkg, gen.params)

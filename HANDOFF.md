@@ -815,25 +815,17 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez que um
 pod de teste subir.
 
-- **Variações (`render` com `count`), decisão adiada.** O levantamento está em
-  `docs/capability-gaps.md`, seção 1. A proposta revista (gerações separadas com seeds
-  em sequência, volta na primeira pronta com as demais em `pending`, concluidor em
-  segundo plano, correção de ids e seeds) custa mais do que um parâmetro. A alternativa
-  é só a skill pedir N `render` em sequência. Para decidir, medir:
-  - tempo total de 4 imagens com a fila cheia contra 4 `render` em sequência, no Anima
-    e no Krea 2 (a fila cheia dá para simular enfileirando direto no ComfyUI);
-  - se o LLM local altera o prompt entre as chamadas (comparar os prompts gravados);
-  - se o Open WebUI mostra cada imagem quando o LLM a recebe ou só no fim da resposta.
-  Já descartados: folha de contato (pequena demais para conferir a imagem), link que
-  segura a resposta até a imagem ficar pronta, e `batch_size` do ComfyUI. Não há
-  callback do MCP para o LLM, e o Open WebUI 0.14.0 descarta notificações de progresso.
-- **`expand` (expandir a imagem), escrito e não medido.** `edit(id, "expand",
-  sides=[...])` está no código com testes unitários, nos dois pacotes, e nunca rodou
-  num modelo. Medir, a partir de cada tamanho, com um lado e com dois: emenda visível,
-  segundo personagem na área nova, e se a borda esticada usada de preenchimento deixa
-  marca. O `max_pixels` do Anima (1,4 MP) é palpite: o Anima só foi testado até cerca
-  de 1 MP. O do Krea 2 (2,1 MP) é o do `instruct`. Enquanto isso não for medido, não
-  criar tag nem apontar o template para este código.
+- **Variações: decidido não fazer `count`.** Medido em 11/12/2026 num L40S: 4 `render`
+  em sequência contra 4 enfileirados de uma vez dão 76 s contra 61 s no Anima e 159 s
+  contra 138 s no Krea 2. Pelo chat, o LLM local fez 4 `render` com o prompt idêntico
+  e seeds diferentes (185 s no total), e o Open WebUI 0.14.0 só mostrou as quatro
+  imagens juntas no fim da resposta. A skill diz como pedir várias iguais; os números
+  estão em `docs/capability-gaps.md`, seção 1.
+- **`expand`, medido.** Anima em força 1,0 desenha uma segunda cabeça ao crescer para
+  cima sobre um personagem; em 0,8 não. Krea 2 fica limpo em 1,0 e piora em 0,8. Por
+  isso a força é do pacote (`expand: {max_pixels, strength}`, padrão 1; Anima 0,8),
+  sem controle para o usuário. Os `max_pixels` se sustentaram. Detalhes em
+  `docs/capability-gaps.md`, seção 2. Falta medir 50% por lado, se um dia interessar.
 - **Referência de personagem e de estilo, por começar.** É o gap seguinte
   (`docs/capability-gaps.md`, seção 3) e depende de arquivos e nós de terceiros, então
   não dá para escrever sem pod. Antes de qualquer código, rodar os candidatos direto
@@ -841,19 +833,18 @@ pod de teste subir.
   v2s/v2a no Anima; `krea2_turbo_style_reference` (ostris) e Identity Edit V2
   (conradlocke) no Krea 2. O desenho da interface (`character` e `style` como tipos
   de `control`) só se discute depois dessa medida.
-- **`import_image` nunca baixou de um host real.** Os testes usam um transporte
-  simulado; a conexão no endereço conferido, com o certificado validado pelo nome
-  (`sni_hostname`), só foi lida no código do httpcore. Conferir num pod: uma imagem
-  do CDN do Civitai e uma de outro site, um link que redireciona, e que
-  `https://127.0.0.1/...` e o nome do próprio pod são recusados. Ver também se a
-  prévia devolvida chega ao LLM local, que precisa dela para escrever o prompt.
-- **A página de `import_image` nunca rodou num chat de verdade.** Conferir no Open
-  WebUI: se o botão abre o seletor de arquivo dentro do quadro, se colar funciona
-  (o quadro precisa de foco), se arrastar chega à página ou o Open WebUI captura o
-  gesto, se o envio direto passa (CSP declarada, proxy do Runpod) ou cai na
-  ferramenta, e nesse caso se o diálogo de confirmação com a imagem em base64 é
-  usável. No Claude Desktop (stdio): o caminho pela ferramenta e o tamanho que ele
-  aceita num argumento.
+- **`import_image` por URL, conferido em parte.** No pod, pelo chat: baixou uma imagem
+  de `raw.githubusercontent.com` e guardou em 1024x1024; recusou
+  `https://169.254.169.254/...` ("does not lead to a public address") e
+  `http://127.0.0.1:8188/...` ("must be an https address"). Falta: o CDN do Civitai,
+  um link que redireciona e o nome do próprio pod.
+- **Página de `import_image`, conferida no Open WebUI 0.14.0.** O botão abre o seletor
+  de arquivo dentro do quadro, e uma foto de 3000x2000 foi enviada direto ao easel
+  pelo proxy do Runpod (POST 200); o `redraw` seguinte seguiu a composição. O Open
+  WebUI pede confirmação a cada ferramenta que a página chama, então a página só pede
+  `canvas_image` quando a importação já tem imagem (veio por URL). Falta: colar e
+  arrastar com a mão (só houve colagem sintética), o caminho pela ferramenta
+  `save_picture` com o diálogo de confirmação, e o Claude Desktop (stdio).
 - **Template de chat num pod novo em `v0.3.18`.** Só foi conferido até `v0.3.16`.
 - **`lines` do Krea 2** com LoRA de estilo, com outro controle, na variante nvfp4 e
   acima de 1280x1024.
@@ -872,6 +863,9 @@ pod de teste subir.
   Por isso cada pacote de modelo traz o próprio `comfyforge.json`.
 - Aprovar gasto no Runpod só vale quando dito diretamente na sessão que vai gastar; uma
   aprovação repassada por outra sessão é barrada pelo classificador de permissões.
+- `EASEL_REF` aceita branch, tag ou o commit **completo** (40 caracteres). Com um
+  commit abreviado o instalador da imagem sai com erro e o container reinicia em laço,
+  cobrando o pod sem nunca subir.
 
 ## 7. Conteúdo adulto e as restrições postas nesta sessão
 

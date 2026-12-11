@@ -78,7 +78,7 @@ There are two kinds of capability, and they ask different things of a package.
 
 easel builds these itself on the `generate` workflow, with ComfyUI's own nodes. The
 package opts in and gives the default strength, or for `expand` the largest image it
-makes:
+makes (and a `strength` below 1 when the model draws a second subject in the new area):
 
 ```yaml
 operations:

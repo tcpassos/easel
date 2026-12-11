@@ -137,6 +137,9 @@ class Expand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     #: The largest image it makes, in pixels (width times height).
     max_pixels: int = Field(gt=0)
+    #: How much of the new area is painted anew. Below 1, the stretched edge it is
+    #: filled with still guides the model: for one that draws a second subject there.
+    strength: float = Field(gt=0, le=1, default=1.0)
 
 
 class LoaderInsert(BaseModel):
@@ -545,7 +548,7 @@ def _validate_edits(pkg: ModelPackage) -> None:
                                f"and 'nodes', and the only one ('{name}')")
         if isinstance(spec, Expand) != (name == EXPAND):
             raise PackageError(f"{pkg.name}: '{EXPAND}' is the operation that takes "
-                               f"'max_pixels' and nothing else ('{name}')")
+                               f"'max_pixels' ('{name}')")
     names = [name for name, op in pkg.operations.items() if isinstance(op, Edit | Expand)]
     if not names:
         return

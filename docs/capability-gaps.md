@@ -14,7 +14,7 @@ its source it says so.
 
 | # | Capability | Where it would enter | New files or nodes | Effort |
 |---|---|---|---|---|
-| 1 | [Several variations in one call](#1-several-variations-in-one-call) | `render(count=…)` | none | S–M |
+| 1 | [Several variations in one call](#1-several-variations-in-one-call) | not built: the skill asks for N renders | none | — |
 | 2 | [Expand the image](#2-expand-the-image) | `edit(id, "expand")`, built by easel | none at first | S |
 | 3 | [Character reference](#3-character-and-style-reference) | a control kind, `character` | one file per model | S + measuring |
 | 4 | [Style reference](#3-character-and-style-reference) | a control kind, `style` | one file per model; a node for Anima | S + measuring |
@@ -36,17 +36,22 @@ again.
 parallel). Fooocus has "Image Number" and runs the seeds one after another, each one
 more than the last.
 
-**For easel.** `render(count=1..4)` queued as that many separate generations with
-seeds s, s+1, …, each with its own record, so `edit` and reusing a seed work as they
-do now. One numbered contact sheet as the preview instead of four previews (about a
-quarter of the context).
+**Decided: not built.** The proposal was `render(count=1..4)`, queued as that many
+separate generations. Measured on an L40S, it buys little:
 
-Not ComfyUI's `batch_size`: it draws the noise of every image from one seed, so the
-second image cannot be made again from a seed, and easel's record, preview and `edit`
-only know `images[0]`.
+| | 4 `render` in sequence | 4 queued at once |
+|---|---|---|
+| Anima, 896x1152 | 76 s | 61 s |
+| Krea 2, 1024x1024 | 159 s | 138 s |
 
-**To settle.** The total time against the render wait; a status for a group that is
-still running; whether the contact sheet shows in Open WebUI.
+Asked in the chat for four variations, the local LLM called `render` four times with
+the same prompt and four seeds (185 s in all, about 70 s of it rendering), and Open
+WebUI 0.14.0 showed the four images together when the answer ended, so a `count`
+would not show any of them sooner. The skill says how to ask for several of the same.
+
+Not ComfyUI's `batch_size` either: it draws the noise of every image from one seed, so
+the second image cannot be made again from a seed, and easel's record, preview and
+`edit` only know `images[0]`.
 
 ## 2. Expand the image
 
@@ -56,14 +61,14 @@ still running; whether the contact sheet shows in Open WebUI.
 InvokeAI and Krita AI Diffusion: drag the frame or extend the canvas, with a choice of
 how the new area is pre-filled. ComfyUI core has `ImagePadForOutpaint`.
 
-**Status.** Written and unit-tested, not yet run on a model: see "To measure".
+**Status.** Built and measured on both packages: see "Measured".
 
 **For easel.** A new operation built by easel, `edit(id, "expand", sides=[…])`, with a
 fixed amount like Fooocus: 30% of the picture for each side, on the 16 px grid. It is
 the `inpaint` graph on a larger canvas filled with the picture's edge, with all the
-new area as the mask and the paint fading 64 px into the old picture. There is no
-strength: below 1 the fill would show. The package opts in with
-`expand: {max_pixels}`.
+new area as the mask and the paint fading 64 px into the old picture. The caller
+gives no strength. The package opts in with `expand: {max_pixels}` and may give a
+`strength` below 1 (the fill then guides the model).
 
 Later a package could bring its own piece under the same promise:
 
@@ -73,8 +78,14 @@ Later a package could bring its own piece under the same promise:
 - Krea 2: [Cierpliwy/krea2-inpaint-edit](https://huggingface.co/Cierpliwy/krea2-inpaint-edit),
   through the Ostris nodes the package already has. Trained on Raw; Turbo not stated.
 
-**To measure.** A seam or a second subject at 30% and 50%, one side and two; total
-pixels above what the model was trained at.
+**Measured** (L40S, 30% a side). Anima at full strength: left, right and bottom are
+clean from each size (9 of 9, about 1.35 megapixels), but growing upward over a
+character draws a second head (5 of 5; still at 0.95, 1 of 2 at 0.9). At 0.8 it does
+not (4 of 4 upward, 3 more on the sides and on scenery); at 0.7 the stretched fill
+shows as stripes in 1 of 7. So Anima's package gives 0.8. Krea 2 at full strength is
+clean in 8 of 8, upward over a person and two sides up to 2048x1024 included; at 0.8
+it repeated an object from the edge in 1 of 3, so it stays at 1. About 23 s on Anima
+and 70 s on Krea 2. Not measured: 50% a side.
 
 ## 3. Character and style reference
 

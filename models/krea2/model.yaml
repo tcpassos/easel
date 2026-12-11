@@ -89,7 +89,8 @@ operations:
     scale: 1.5
     max_side: 2048
   # Make the picture wider or taller and paint the new area (`edit` with `sides`).
-  # Not measured yet: the limit is the one `instruct` was measured at.
+  # Measured up to two sides (2048x1024) at full strength; lower, the stretched fill
+  # shows through as repeated objects.
   expand:
     max_pixels: 2100000
   # Change an earlier image by a written instruction, with no area marked. Krea 2
