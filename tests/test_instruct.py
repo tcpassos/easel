@@ -75,10 +75,33 @@ def test_only_the_operation_named_instruct_is_declared_that_way(tmp_path):
         load_package(root)
 
 
-def test_the_guide_lists_instruct_only_where_the_model_has_it():
-    text = "\n".join(server._edit_lines(load_package(MODELS / "krea2")))
-    assert "`instruct`" in text and "megapixel" in text
-    assert "`instruct`" not in "\n".join(server._edit_lines(load_package(MODELS / "anima")))
+def test_the_guide_lists_instruct_where_the_model_has_it(tmp_path):
+    for model in ("krea2", "anima"):
+        text = "\n".join(server._edit_lines(load_package(MODELS / model)))
+        assert "`instruct`" in text and "megapixel" in text
+    root = tmp_path / "pkg"
+    shutil.copytree(MODELS / "anima", root)
+    yaml = (root / "model.yaml").read_text()
+    start, end = yaml.index("  instruct:\n"), yaml.index("# Folders ComfyUI can list")
+    (root / "model.yaml").write_text(yaml[:start] + "\n" + yaml[end:])
+    assert "`instruct`" not in "\n".join(server._edit_lines(load_package(root)))
+
+
+def test_a_model_that_reads_the_instruction_as_its_prompt():
+    pkg, graph = _filled("anima")
+    edit.instruct(graph, pkg.operation("generate"), pkg.instruct(), "easel-x.png",
+                  "safe, 1girl\n\nChange the coat to red.", (896, 1152))
+    by_type = {node["class_type"]: node for node in graph.values()}
+    sampler = by_type["KSampler"]["inputs"]
+    adapter = graph[sampler["model"][0]]
+    assert adapter["class_type"] == "AnimaRefAdapter"
+    assert adapter["inputs"]["lora_name"] == "AnimaEdit_v4_pre.safetensors"
+    assert graph[adapter["inputs"]["image"][0]]["inputs"]["image"] == "easel-x.png"
+    assert graph[adapter["inputs"]["clip"][0]]["class_type"] == "CLIPLoader"
+    assert graph[sampler["positive"][0]]["inputs"]["text"].endswith("Change the coat to red.")
+    assert sampler["denoise"] == 1.0
+    empty = graph[sampler["latent_image"][0]]["inputs"]
+    assert (empty["width"], empty["height"]) == (896, 1152)
 
 
 @pytest.fixture
@@ -137,7 +160,7 @@ async def test_instruct_refuses_what_it_cannot_do(krea):
     assert "'instruction'" in await error(source.id, "instruct", instruction="  ")
     assert "no strength" in await error(source.id, "instruct", instruction="x", strength=0.5)
     assert "'instruct'" in await error(source.id, "redraw", instruction="x")
-    assert "it can: inpaint, redraw, upscale" in await error(other.id, "instruct", instruction="x")
+    assert "'instruct'" in await error(other.id, "redraw", instruction="x")
     big = source.model_copy(update={"id": "20260101-000000-bbbb", "width": 2048, "height": 1536,
                                     "operation": "upscale", "source_id": source.id})
     gen_mod.save_generation(cfg.generations_dir, big)

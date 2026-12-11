@@ -193,8 +193,8 @@ the operations `get_guide` lists for the model:
   area of the same image, call `mark_area` again first.
 - **"Make the car blue" / "add a hat" / "change the sign to say OPEN" / "make it
   night":** when `get_guide` lists `instruct` for the model, call `edit` with
-  `instruct` and the change in `instruction`, written as an order in plain words, one
-  change at a time. Nothing is marked and the rest of the image stays. Pass `prompt`
+  `instruct` and the change in `instruction`, written the way that model's guide
+  says, one change at a time. Nothing is marked and the rest of the image stays. Pass `prompt`
   too, describing the image as it is after the change, so later edits of the result
   start from a true description. The guide says what it does well and what it does
   not; where it falls short, `inpaint` on a marked area is the surer way.

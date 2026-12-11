@@ -234,7 +234,8 @@ class Instruct(BaseModel):
     """Changing an earlier image by a written instruction ("make the car blue"), with
     no area marked: the file that does it and the nodes put on the `generate` workflow
     for that one run. `nodes`, `into` and `also` are as for a `Control`; `$image` is
-    the earlier image and `$prompt` the instruction."""
+    the earlier image and `$prompt` the instruction. A model that reads the
+    instruction where it reads any prompt uses no `$prompt`: it goes there anyway."""
     model_config = ConfigDict(extra="forbid")
     folder: str
     file: str
@@ -251,8 +252,6 @@ class Instruct(BaseModel):
     def _nodes_can_be_placed(self) -> Instruct:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes)
-        if "$prompt" not in control_mod.used(self.nodes):
-            raise ValueError("'nodes' never uses $prompt, the instruction")
         for extra in self.also:
             if extra.node not in self.nodes:
                 raise ValueError(f"'also' names a node of 'nodes', not '{extra.node}'")
@@ -523,14 +522,6 @@ def _validate_edits(pkg: ModelPackage) -> None:
         if isinstance(spec, Instruct) != (name == INSTRUCT):
             raise PackageError(f"{pkg.name}: '{INSTRUCT}' is the operation that names a file "
                                f"and 'nodes', and the only one ('{name}')")
-    if pkg.instruct():
-        generate = pkg.operations.get("generate")
-        if not isinstance(generate, Operation):
-            raise PackageError(f"{pkg.name}: {INSTRUCT} needs a 'generate' operation")
-        try:
-            control_mod.check_wires(pkg.graphs["generate"], pkg.instruct(), generate)
-        except slots.SlotError as exc:
-            raise PackageError(f"{pkg.name} {INSTRUCT}: {exc}") from None
     names = [name for name, op in pkg.operations.items() if isinstance(op, Edit)]
     if not names:
         return
@@ -552,6 +543,18 @@ def _validate_edits(pkg: ModelPackage) -> None:
     except slots.SlotError as exc:
         raise PackageError(f"{pkg.name}: {', '.join(names)} cannot be built on the generate "
                            f"workflow: {exc}. Name the nodes under generate 'anchors'.") from None
+
+
+def _validate_instruct(pkg: ModelPackage) -> None:
+    """The nodes that change an image by an instruction fit the `generate` workflow."""
+    if pkg.instruct():
+        generate = pkg.operations.get("generate")
+        if not isinstance(generate, Operation):
+            raise PackageError(f"{pkg.name}: {INSTRUCT} needs a 'generate' operation")
+        try:
+            control_mod.check_wires(pkg.graphs["generate"], pkg.instruct(), generate)
+        except slots.SlotError as exc:
+            raise PackageError(f"{pkg.name} {INSTRUCT}: {exc}") from None
 
 
 def _validate_variants(pkg: ModelPackage) -> None:
@@ -632,6 +635,7 @@ def load_package(root: Path) -> ModelPackage:
     if pkg.library and "generate" not in pkg.graphs:
         raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
     _validate_edits(pkg)
+    _validate_instruct(pkg)
     _validate_controls(pkg)
     _validate_variants(pkg)
     return pkg

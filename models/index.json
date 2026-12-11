@@ -9,6 +9,7 @@
       "operations": [
         "generate",
         "inpaint",
+        "instruct",
         "redraw",
         "upscale"
       ],
@@ -34,6 +35,10 @@
             "url": "https://huggingface.co/AnticPan/Anima-Role-Ref-KV",
             "ref": "54fa54cf949b3cba9f07dd015c8da570e406cdba",
             "subdir": "comfyui"
+          },
+          {
+            "url": "https://github.com/ElectronGirl/ComfyUI-Anima-Ref-Adapter",
+            "ref": "f02d54dd34593b4d4ce27b38de2a996049aeac58"
           }
         ],
         "models": [
@@ -64,6 +69,11 @@
           {
             "category": "loras",
             "url": "https://huggingface.co/AnticPan/Anima-Role-Ref-KV/resolve/main/comfy/anima-role-ref-kv-v3.1.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://civitai.com/api/download/models/3504544?fileId=3417993",
+            "filename": "AnimaEdit_v4_pre.safetensors"
           }
         ],
         "workflows": []

@@ -75,7 +75,7 @@ changing a package.
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
-| `edit` | Change an earlier image with the model that made it: `inpaint` (repaint an area the user marked), `redraw` (the whole image again, starting from it), `upscale`, or `instruct` (change what a written instruction says, where the model can: Krea 2). A package lists the ones it has under `operations` |
+| `edit` | Change an earlier image with the model that made it: `inpaint` (repaint an area the user marked), `redraw` (the whole image again, starting from it), `upscale`, or `instruct` (change what a written instruction says, where the package declares how). A package lists the ones it has under `operations` |
 | `mark_area` | Show an earlier image in the chat with a brush, for the user to paint the area `inpaint` changes. The page is [mcp-canvas](https://github.com/tcpassos/mcp-canvas). Needs a chat program that shows MCP Apps (Open WebUI does); `canvas_image` and `save_mask` are that page's own tools, hidden from the assistant |
 | `sketch` | Show a blank sheet in the chat with a pen, for the user to draw what the next image should follow (a pose, a layout). `render` then follows the drawing through `control`. Same page and same requirement as `mark_area`; `save_sketch` is the page's own tool |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |

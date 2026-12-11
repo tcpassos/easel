@@ -659,8 +659,10 @@ def _node_remedies(pkg: ModelPackage, absent: set[str]) -> list[dict[str, Any]]:
 
 def _download_urls(pkg: ModelPackage) -> dict[str, str]:
     """{file name: link} from the comfyforge config of the package (or its variant)."""
-    urls = [m.get("url") for m in _package_config(pkg).get("models", []) if isinstance(m, dict)]
-    return {url.rsplit("/", 1)[-1]: url for url in urls if isinstance(url, str)}
+    models = [m for m in _package_config(pkg).get("models", [])
+              if isinstance(m, dict) and isinstance(m.get("url"), str)]
+    # A link that does not end in the file's name says the name beside it.
+    return {m.get("filename") or m["url"].rsplit("/", 1)[-1]: m["url"] for m in models}
 
 
 async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str | None]:
