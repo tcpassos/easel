@@ -313,6 +313,75 @@ controls:
         into: {class_type: KSampler, input: positive}
       - node: reference
         into: {class_type: ConditioningZeroOut, input: conditioning}
+  character:
+    # The file and the nodes of `instruct` (Identity Edit v1.2, same licence), used
+    # the other way round: the earlier image is the reference of who, set beside the
+    # new picture instead of under it, and the prompt describes the new picture.
+    # Measured on pods (L40S, Turbo fp8, 8 steps, about 75 s; 144 s at `large`): a
+    # woman from a studio portrait comes back walking a dog on a beach and a man
+    # cooking in a kitchen, full body and far from the camera. The V2 file of the
+    # same author did no better. `ref_boost` at 1, 1.5 and 2 gave the same picture,
+    # so there is no dial; `beside` and `aligned` looked alike on portraits, and
+    # `beside` is what the author gives for a new scene. The author's licence
+    # disowns likenesses of real people made without their consent.
+    folder: loras
+    file: krea2_identity_edit_v1_2_r64.safetensors
+    nodes:
+      lora:
+        class_type: LoraLoaderModelOnly
+        inputs: {model: $model, lora_name: $file, strength_model: 1.0}
+      source:
+        class_type: VAEEncode
+        inputs: {pixels: $image, vae: $vae}
+      told:
+        class_type: Krea2EditGroundedEncode
+        inputs: {clip: $clip, prompt: $prompt, image: $image, grounding_px: 768, system_prompt: ""}
+      untold:
+        class_type: Krea2EditGroundedEncode
+        inputs: {clip: $clip, prompt: "", image: $image, grounding_px: 768, system_prompt: ""}
+      patch:
+        class_type: Krea2EditModelPatch
+        inputs:
+          model: [lora, 0]
+          source_latent: [source, 0]
+          vae: $vae
+          source_image: $image
+          target_latent: $latent
+          ref_boost: 2.0
+          ref_boost_a: 1.0
+          fit_mode: fit
+          ref_position: beside (right of target)
+          ref_position_a: aligned (trained)
+    also:
+      - {node: told, into: {class_type: KSampler, input: positive}}
+      - {node: untold, into: {class_type: KSampler, input: negative}}
+  style:
+    # Ostris's style reference LoRA for Krea 2 Turbo, through the same two
+    # Krea2OstrisEdit nodes as `pose` and `lines`, with the picture itself as the
+    # reference.
+    # Measured on pods (L40S, Turbo fp8, 8 steps, about 60 s; 89 s at `large`): an
+    # ukiyo-e print and an impasto painting carry over to a fox in the snow and a
+    # night market. The LoRA at 0.6, 1 and 1.4 differs little, so there is no dial.
+    # `kv_cache` off and on gave the same quality over three seeds; on is about 5 s
+    # faster.
+    folder: loras
+    file: krea2_style_reference.safetensors
+    nodes:
+      encode:
+        class_type: TextEncodeKrea2OstrisEdit
+        inputs: {clip: $clip, prompt: $prompt, vae: $vae, image1: $image}
+      reference:
+        class_type: FluxKontextMultiReferenceLatentMethod
+        inputs: {conditioning: [encode, 0], reference_latents_method: index_timestep_zero}
+      patch:
+        class_type: Krea2OstrisEditModelPatch
+        inputs: {model: $model, kv_cache: true}
+      lora:
+        class_type: LoraLoaderModelOnly
+        inputs: {model: [patch, 0], lora_name: $file, strength_model: 1.0}
+    also:
+      - {node: reference, into: {class_type: KSampler, input: positive}}
+      - {node: reference, into: {class_type: ConditioningZeroOut, input: conditioning}}
 
 # Starter prompts for a chat's empty screen.
 suggestions:

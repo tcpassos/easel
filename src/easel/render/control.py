@@ -6,7 +6,8 @@ that asks for it. With no control asked for, the graph is unchanged.
 
 In `nodes`, an input may be a link to another node of the piece (`[key, output]`) or
 one of the values easel fills in: `$model` (the wire being replaced), `$image` (the
-earlier image, already at the size of the render), `$file`, `$strength`, and what the
+earlier image, already at the size of the render), `$file`, `$strength` (a piece that
+works at one setting leaves it out, and the caller is then refused one), and what the
 piece reads off the workflow: `$vae` and `$latent` (the VAE and the empty latent,
 found through the `anchors` of `generate`), `$prompt` and `$clip` (the text of the
 prompt and the text encoder, found through its `positive` slot). The last node's
@@ -130,6 +131,12 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
             "strength": None if strength is None else float(strength)}
 
 
+def dialed(control: Any) -> bool:
+    """Whether the caller's strength reaches this control: its piece uses `$strength`.
+    One that works at a single setting leaves it out and takes no strength."""
+    return "$strength" in used(control.nodes)
+
+
 def settle(asked: dict[str, Any], kinds: dict[str, Any], *, drawing: bool) -> dict[str, Any]:
     """`asked` (from `parse`) with the kind and the strength filled in, now that it is
     known whether the image to follow is a drawing the user made. A drawing is lines:
@@ -142,7 +149,9 @@ def settle(asked: dict[str, Any], kinds: dict[str, Any], *, drawing: bool) -> di
                          + (f"; use {', '.join(able)}" if able else ""))
     spec = kinds[kind]
     strength = asked["strength"]
-    if strength is None:
+    if strength is not None and not dialed(spec):
+        raise ValueError(f"control: '{kind}' takes no strength")
+    if strength is None and dialed(spec):
         strength = spec.drawing_strength if drawing else spec.strength
     return {**asked, "kind": kind, "strength": strength}
 

@@ -363,3 +363,53 @@ async def test_depth_needs_both_of_its_files(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(fake, "files", fake.files + ["depth_anything_3_small.safetensors"])
     summary = _summary(await server.render("p", control={"generation_id": source.id, "kind": "depth"}))
     assert summary["status"] == "done" and summary["control"]["strength"] == 0.7
+
+
+def test_a_control_without_a_dial_takes_no_strength():
+    kinds = load_package(MODELS / "krea2").controls
+    plain = control.parse({"generation_id": "x", "kind": "style"}, kinds)
+    assert control.settle(plain, kinds, drawing=False)["strength"] is None
+    forced = control.parse({"generation_id": "x", "kind": "style", "strength": 0.5}, kinds)
+    with pytest.raises(ValueError, match="'style' takes no strength"):
+        control.settle(forced, kinds, drawing=False)
+    guide = "\n".join(server._control_lines(load_package(MODELS / "krea2")))
+    assert "- `style`:" in guide and "It takes no `strength`." in guide
+    anima = "\n".join(server._control_lines(load_package(MODELS / "anima")))
+    character = next(line for line in anima.splitlines() if line.startswith("- `character`"))
+    assert "Strength defaults to 1." in character
+
+
+@pytest.mark.parametrize("package, kind, node, wire", [
+    ("anima", "character", "AnimaRoleRefKVApply", "image"),
+    ("anima", "style", "SnapRef", "image"),
+    ("krea2", "character", "Krea2EditModelPatch", "source_image"),
+    ("krea2", "style", "TextEncodeKrea2OstrisEdit", "image1"),
+])
+def test_a_reference_reads_the_picture_itself(package, kind, node, wire):
+    pkg = load_package(MODELS / package)
+    spec = pkg.controls[kind]
+    assert spec.drawing_strength is None and spec.extract is None
+    assert next(iter(pkg.controls)) not in ("character", "style")
+    graph, _ = gen_mod.build_graph(pkg, prompt="a fox", seed=1)
+    asked = control.settle(control.parse({"generation_id": "x", "kind": kind}, pkg.controls),
+                           pkg.controls, drawing=False)
+    control.apply(graph, spec, "easel-x.png", asked["strength"],
+                  operation=pkg.operation(gen_mod.OPERATION))
+    reader = _by_type(graph)[node]
+    assert graph[reader["inputs"][wire][0]]["inputs"] == {"image": "easel-x.png"}
+    assert not any(isinstance(value, str) and value.startswith("$")
+                   for each in graph.values() for value in each["inputs"].values())
+
+
+def test_krea2_character_sets_the_reference_beside_the_new_picture():
+    pkg = load_package(MODELS / "krea2")
+    graph, _ = gen_mod.build_graph(pkg, prompt="the same woman on a beach", seed=1)
+    control.apply(graph, pkg.controls["character"], "easel-x.png", None,
+                  operation=pkg.operation(gen_mod.OPERATION))
+    nodes = _by_type(graph)
+    patch = nodes["Krea2EditModelPatch"]["inputs"]
+    assert patch["ref_position"] == "beside (right of target)"
+    assert graph[patch["target_latent"][0]]["class_type"] != "VAEEncode"
+    sampler = nodes["KSampler"]["inputs"]
+    told, untold = graph[sampler["positive"][0]], graph[sampler["negative"][0]]
+    assert told["inputs"]["prompt"] == "the same woman on a beach" and untold["inputs"]["prompt"] == ""

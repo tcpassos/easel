@@ -240,6 +240,69 @@ controls:
           ref_megapixels: 0.5625
           sigma: auto
           backend: native
+  character:
+    # The same author's adapter as `pose`, in the version he recommends for a character
+    # alone (v2.0), through the same node with the picture as the reference instead
+    # of the pose. Same non-commercial licence as Anima.
+    # Measured on pods (L40S, Anima-Turbo, 10 steps, about 25 s): hair, a braid, an
+    # eyepatch and the eyes come back in a cafe, on a beach and on a road, and the
+    # outfit is the prompt's. The strength is a real dial: at 0.5 the eyepatch and
+    # the braid are lost, at 1.5 the reference's outfit comes along too. `inject:
+    # both` gave the same picture. A photo of a person is a weak reference: the hair
+    # colour and a beard come over, not the person. The reference cropped to the
+    # render's shape or whole made little difference. A drawing is not a character:
+    # no drawing_strength.
+    folder: loras
+    file: anima-role-ref-kv-v2.0.safetensors
+    strength: 1.0
+    nodes:
+      apply:
+        class_type: AnimaRoleRefKVApply
+        inputs:
+          model: $model
+          vae: $vae
+          adapter: $file
+          image: $image
+          strength: $strength
+          inject: cond only
+          ref_megapixels: 0.5625
+          sigma: auto
+          backend: native
+  style:
+    # SnapRef v2s by 0ppxnhximxr (same non-commercial licence as Anima), in its
+    # `style` mode, which the author calls a preview. Its node comes from the
+    # `comfyui/snapref` folder of the model's own repository, listed in
+    # comfyforge.json, and needs ComfyUI 0.29 or later. The FP8 file (278 MB) gave
+    # practically the same pictures as the full one (543 MB).
+    # Measured on pods (L40S, Anima-Turbo, about 30 s): pixel art carries over whole;
+    # monochrome ink reaches the line and the background while the subject keeps the
+    # prompt's colours; a picture with little style of its own changes almost
+    # nothing. Weight 2 is only a little stronger than 1, so there is no dial. The
+    # node's own reference guidance (`ref_guidance_on`) makes Anima-Turbo worse:
+    # flat, saturated colours.
+    folder: loras
+    file: snapref_v2s_pre1_fp8.safetensors
+    nodes:
+      adapter:
+        class_type: SnapRef
+        inputs:
+          model: $model
+          clip: $clip
+          vae: $vae
+          image: $image
+          adapter: $file
+          mode: style
+          ref_in_uncond: false
+          ref_megapixels: 1.0
+          strength: 0.0
+          ref_caption: ""
+          ref_guidance_on: false
+          ref_guidance: 4.5
+          correction: apg
+          ref_end: 1.0
+          use_batch: false
+          multi_layout: separate
+          weight_1: 1.0
 
 # Starter prompts for a chat's empty screen.
 suggestions:
@@ -260,3 +323,4 @@ suggestions:
 custom_nodes:
   https://huggingface.co/AnticPan/Anima-Role-Ref-KV: [AnimaRoleRefKVApply]
   https://github.com/ElectronGirl/ComfyUI-Anima-Ref-Adapter: [AnimaRefAdapter]
+  https://huggingface.co/0ppxnhximxr/snapref-v2s: [SnapRef]

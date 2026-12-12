@@ -790,6 +790,15 @@ _CONTROL_HELP = {
             "head and the hands) and nothing else: the prompt decides who it is, the "
             "clothes, the place and the style. Use it, not `depth`, when only the pose "
             "should stay. The earlier image must show one person clearly.",
+    "character": "brings back who is in the earlier image (the face, the hair, what "
+                 "marks them) in a new picture: the prompt decides the pose, the place, "
+                 "the framing and the clothes. Describe the character in the prompt as "
+                 "well. Pass the `size` the new picture should have. To change "
+                 "something in the earlier image itself, use `edit` instead.",
+    "style": "carries over how the earlier image is drawn or shot (the medium, the "
+             "line, the palette, the light) and nothing of what it shows: the prompt "
+             "decides who and what. A strongly marked style carries best. Pass the "
+             "`size` the new picture should have.",
 }
 
 
@@ -805,7 +814,8 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
                      "is used otherwise.")
     for kind, control in pkg.controls.items():
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
-                     f"Strength defaults to {control.strength:g}.")
+                     + (f"Strength defaults to {control.strength:g}."
+                        if control_mod.dialed(control) else "It takes no `strength`."))
     drawn = [kind for kind, control in pkg.controls.items() if control.drawing_strength is not None]
     if drawn:
         lines += ["The user can also draw what to follow: call `sketch`, wait for them to draw,",

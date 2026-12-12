@@ -16,8 +16,8 @@ its source it says so.
 |---|---|---|---|---|
 | 1 | [Several variations in one call](#1-several-variations-in-one-call) | not built: the skill asks for N renders | none | — |
 | 2 | [Expand the image](#2-expand-the-image) | `edit(id, "expand")`, built by easel | none at first | S |
-| 3 | [Character reference](#3-character-and-style-reference) | a control kind, `character` | one file per model | S + measuring |
-| 4 | [Style reference](#3-character-and-style-reference) | a control kind, `style` | one file per model; a node for Anima | S + measuring |
+| 3 | [Character reference](#3-character-and-style-reference) | built: the control kind `character` | one file for Anima, none for Krea 2 | done |
+| 4 | [Style reference](#3-character-and-style-reference) | built: the control kind `style` | one file per model; a node for Anima | done |
 | 5 | [An image of the user's as the source](#4-an-image-of-the-users-as-the-source) | a new tool and page | none | M |
 | 6 | [Transparent background](#5-transparent-background) | `edit(id, "cutout")`, built by easel | one file, core nodes | S–M |
 | 7 | [Redo faces automatically](#6-redo-faces-automatically) | `edit(id, "detail")`, built by easel | a detector file, core nodes | M |
@@ -109,8 +109,15 @@ each with a weight. NovelAI has Character Reference and Vibe Transfer. Fooocus,
 InvokeAI, Krita AI Diffusion and IPAdapter share the pattern: one image, a type, a
 strength. The simplest form users meet is exactly that.
 
-**For easel.** Two new control kinds, with no change to the server beyond their line
-in `_CONTROL_HELP`:
+**Status.** Built on both packages as the control kinds `character` and `style`,
+from the measurements below. Anima: Role-Ref-KV v2.0 with a strength, and SnapRef
+v2s FP8 in `style` mode with none. Krea 2: Identity Edit v1.2 (the `instruct` file)
+set `beside`, and Ostris's style reference with `kv_cache` on, both with no
+strength. The reference is cropped to the render's shape like any control: whole or
+cropped measured alike. Not yet run on a pod as written.
+
+**For easel.** Two new control kinds. The one change to the server beyond their line
+in `_CONTROL_HELP`: a control whose piece does not use `$strength` takes none.
 
 | Kind | What it would promise |
 |---|---|

@@ -21,7 +21,9 @@
       "controls": [
         "lines",
         "depth",
-        "pose"
+        "pose",
+        "character",
+        "style"
       ],
       "vocabulary": "danbooru",
       "requirements": {
@@ -40,6 +42,11 @@
           {
             "url": "https://github.com/ElectronGirl/ComfyUI-Anima-Ref-Adapter",
             "ref": "f02d54dd34593b4d4ce27b38de2a996049aeac58"
+          },
+          {
+            "url": "https://huggingface.co/0ppxnhximxr/snapref-v2s",
+            "ref": "9b67a84c1cc405553b490f2b9ef1398aed7fc237",
+            "subdir": "comfyui/snapref"
           }
         ],
         "models": [
@@ -75,6 +82,14 @@
             "category": "loras",
             "url": "https://civitai.com/api/download/models/3504544?fileId=3417993",
             "filename": "AnimaEdit_v4_pre.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/AnticPan/Anima-Role-Ref-KV/resolve/main/comfy/anima-role-ref-kv-v2.0.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/0ppxnhximxr/snapref-v2s/resolve/main/snapref_v2s_pre1_fp8.safetensors"
           }
         ],
         "workflows": []
@@ -100,7 +115,9 @@
       "controls": [
         "depth",
         "pose",
-        "lines"
+        "lines",
+        "character",
+        "style"
       ],
       "vocabulary": null,
       "requirements": {
@@ -160,6 +177,10 @@
           {
             "category": "loras",
             "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
           }
         ],
         "workflows": []
@@ -228,6 +249,10 @@
               {
                 "category": "loras",
                 "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
               }
             ],
             "workflows": []
@@ -298,6 +323,10 @@
               {
                 "category": "loras",
                 "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v1_2_r64.safetensors"
+              },
+              {
+                "category": "loras",
+                "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
               }
             ],
             "workflows": []

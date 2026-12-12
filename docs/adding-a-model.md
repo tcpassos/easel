@@ -150,6 +150,13 @@ The kinds the shipped packages have, and what each promises the chat:
 | `lines` | The outlines of the earlier image stay: same pose and composition. The prompt decides colours, style and what things are | Yes |
 | `depth` | The volumes and where things stand stay, near and far; the outlines are free | No |
 | `pose` | The pose of one person stays and nothing else: the prompt decides who, the clothes, the place | No |
+| `character` | Who is in the earlier image comes back (the face, the hair, what marks them) in a new picture: the prompt decides the pose, the place, the framing and the clothes | No |
+| `style` | How the earlier image is drawn or shot carries over, and nothing of what it shows | No |
+
+`character` and `style` read the picture itself, so they have no `extract`. A piece
+that works at one setting leaves `$strength` out: the chat is then told the kind
+takes no strength, and a caller that passes one is refused. Give a dial only when
+measuring shows it changes the picture.
 
 The first control in the file is the one used when the chat names none.
 

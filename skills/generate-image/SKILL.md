@@ -218,6 +218,11 @@ the operations `get_guide` lists for the model:
   so describe a scene that fits them. If the result keeps things the prompt changed
   (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
   to 1.
+- **"The same character in another scene" / "her again, but at the beach" / "in the
+  style of this image":** also a new image with `control`, when the guide lists the
+  kind: `character` brings back who is in the earlier image, `style` how it is drawn
+  or shot. Pass the `size` the new picture should have and write its whole prompt;
+  the model's guide says how. Use these, not an edit, when the scene is new.
 - **"Edit this photo of mine" / "same pose as this picture" / "change this image:
   <link>":** the image is not one you rendered, so bring it in with `import_image`.
   For a picture the user has (also one they attached to the chat: an attachment

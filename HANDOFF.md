@@ -759,6 +759,25 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     easel em HTTP, com a conexão permitida e proibida. **Privacidade:** cada `edit` copia a imagem de origem
     para a pasta de entrada do ComfyUI, e a porta 8188 segue sem senha (item 3 do
     trabalho técnico); com imagens do usuário isso pesa mais.
+49. **Referência de personagem e de estilo** (`main`, depois da tag `v0.4.0`; ainda
+    sem tag). Dois tipos novos de `control` nos dois pacotes, `character` e `style`,
+    escolhidos pelas medidas de 11 e 12/12/2026:
+    - Anima `character`: Role-Ref-KV v2.0 (arquivo novo, 264 MB) pelo nó que o `pose`
+      já usa. É o único dos quatro com força (padrão 1; 1,5 traz também a roupa).
+    - Anima `style`: SnapRef v2s FP8 (278 MB) no modo `style`, com o nó `SnapRef` da
+      pasta `comfyui/snapref` do repositório do modelo (pede ComfyUI 0.29 ou mais).
+    - Krea 2 `character`: o arquivo e os nós do `instruct` (Identity Edit v1.2), com a
+      referência ao lado (`beside`) e `ref_boost` 2. Nenhum arquivo novo.
+    - Krea 2 `style`: o LoRA de estilo do Ostris (457 MB), com `kv_cache` ligado.
+    A única mudança no servidor: um controle cujo pedaço de workflow não usa
+    `$strength` não aceita força (`control_mod.dialed`); o guia diz "It takes no
+    `strength`" e quem passar uma é recusado. Não foi criado o campo `reference` que
+    a revisão sugeriu: referência inteira ou recortada mediu igual, então ela é
+    recortada para a forma do render como qualquer controle. Os guias dos dois
+    modelos ganharam uma seção curta sobre como escrever o prompt, e a skill
+    `generate-image` um item. **Não rodou num pod como está escrito**: os mesmos nós
+    e valores rodaram como tipos de teste, mas o código final só passou pelos testes
+    locais.
 
 ## 6. O que falta
 
@@ -854,7 +873,8 @@ pod de teste subir.
   entra com as proporções dela e um teto de pixels, sem herdar o tamanho), e dizer no
   guia a diferença entre `instruct` e `character`. Nada sobre pessoas reais no guia
   do modelo: essa regra é para o humano e fica na licença e na documentação.
-  **Falta fechar o desenho com você e escrever.**
+  Escrito (item 49 da seção 5). **Falta conferir o código final num pod, pelo chat,
+  criar a tag e apontar o template do chat para ela** (ele continua em `v0.3.18`).
 - **Outras lacunas, medidas em 12/12/2026** (`docs/capability-gaps.md`, seções 5 a 8).
   Fundo transparente: os dois arquivos do BiRefNet recortam bem em 6 a 8 s com os nós
   do core. Rostos: SAM 3, SDPose e MediaPipe acham o rosto em close; o teste de rosto

@@ -200,6 +200,19 @@ the instruction says, keeping the rest. Nothing is marked.
 - `strength` does not apply. The seed changes how the edit comes out; when a result
   is close but not right, try again before rewording.
 
+## The same person or the same style in a new image
+
+`render` with `control` and `kind: "character"` or `kind: "style"` (see "Following an
+earlier image"). Write the prompt as for any new image.
+
+- `character`: start from who it is ("The same woman walking a dog along a beach,
+  full body, wearing a blue windbreaker") and describe the new scene in full: the
+  face and the hair come from the reference, the rest from the prompt. A portrait
+  is the best reference. This is for a new picture of that person or character; to
+  change something in the picture itself, use `edit` with an instruction.
+- `style`: describe only the new subject and scene, with no style words of your own;
+  the look of the reference (an ukiyo-e print, thick oil paint) comes with it.
+
 ## When an image comes back wrong
 
 | What you see | What to change |
