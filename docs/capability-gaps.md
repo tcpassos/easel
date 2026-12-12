@@ -114,7 +114,7 @@ from the measurements below. Anima: Role-Ref-KV v2.0 with a strength, and SnapRe
 v2s FP8 in `style` mode with none. Krea 2: Identity Edit v1.2 (the `instruct` file)
 set `beside`, and Ostris's style reference with `kv_cache` on, both with no
 strength. The reference is cropped to the render's shape like any control: whole or
-cropped measured alike. Not yet run on a pod as written.
+cropped measured alike. Checked through the chat on a pod at tag `v0.5.0`.
 
 **For easel.** Two new control kinds. The one change to the server beyond their line
 in `_CONTROL_HELP`: a control whose piece does not use `$strength` takes none.

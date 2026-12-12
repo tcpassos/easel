@@ -775,9 +775,16 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     a revisão sugeriu: referência inteira ou recortada mediu igual, então ela é
     recortada para a forma do render como qualquer controle. Os guias dos dois
     modelos ganharam uma seção curta sobre como escrever o prompt, e a skill
-    `generate-image` um item. **Não rodou num pod como está escrito**: os mesmos nós
-    e valores rodaram como tipos de teste, mas o código final só passou pelos testes
-    locais.
+    `generate-image` um item. Virou a tag `v0.5.0`. **Conferido pelo chat num pod
+    com a tag (12/12/2026, L40S):** no Krea 2 o LLM local usou `character` para "a
+    mesma mulher na praia", `style` para "no estilo daquela gravura" e `edit` com
+    instrução para "deixe o suéter verde"; no Anima usou `character` com força 1,5
+    quando pedido e `style` para a pixel art, e a força num `style` foi recusada com
+    a mensagem certa, que ele explicou ao usuário. Um desvio: no Anima, "a mesma
+    personagem num café" saiu por render comum, redescrevendo a personagem; a skill
+    ganhou uma frase para usar `character` nesse caso (commit `ebcd2e7`, depois da
+    tag, não conferida num pod). Visto também: o "Image unavailable" do Open WebUI
+    aparece quando o LLM copia errado o nome do arquivo da imagem na resposta.
 
 ## 6. O que falta
 
@@ -873,8 +880,9 @@ pod de teste subir.
   entra com as proporções dela e um teto de pixels, sem herdar o tamanho), e dizer no
   guia a diferença entre `instruct` e `character`. Nada sobre pessoas reais no guia
   do modelo: essa regra é para o humano e fica na licença e na documentação.
-  Escrito (item 49 da seção 5). **Falta conferir o código final num pod, pelo chat,
-  criar a tag e apontar o template do chat para ela** (ele continua em `v0.3.18`).
+  Escrito e conferido num pod (item 49 da seção 5), tag `v0.5.0`. **Falta apontar o
+  template do chat para ela**: ele continua em `v0.3.18`, com o `CONFIG_URL` no
+  `comfyforge.json` do Anima daquela tag.
 - **Outras lacunas, medidas em 12/12/2026** (`docs/capability-gaps.md`, seções 5 a 8).
   Fundo transparente: os dois arquivos do BiRefNet recortam bem em 6 a 8 s com os nós
   do core. Rostos: SAM 3, SDPose e MediaPipe acham o rosto em close; o teste de rosto
