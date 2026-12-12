@@ -825,15 +825,43 @@ pod de teste subir.
   cima sobre um personagem; em 0,8 não. Krea 2 fica limpo em 1,0 e piora em 0,8. Por
   isso a força é do pacote (`expand: {max_pixels, strength}`, padrão 1; Anima 0,8),
   sem controle para o usuário. Os `max_pixels` se sustentaram. Detalhes em
-  `docs/capability-gaps.md`, seção 2. Falta medir 50% por lado, se um dia interessar.
+  `docs/capability-gaps.md`, seção 2.
+- **`expand` para cima com a cabeça na borda falha (12/12/2026, código da `v0.4.0`).**
+  As medidas acima usaram imagens com folga acima da cabeça. Quando o cabelo encosta
+  na borda de cima, o Anima a 0,8 desenhou segunda cabeça, orelhas de coelho ou topete
+  em 4 de 6 (com e sem prompt) e o Krea 2 a 1,0 uma segunda cabeça em 3 de 3. Com
+  folga, limpo. A causa é o preenchimento, que estica a linha da borda (cabelo) para
+  cima. Em aberto: outro preenchimento nesse caso, ou orientar no guia. 50% por lado
+  foi medido e não compensa; fica em 30%.
 - **Referência de personagem e de estilo, candidatos medidos.** Em 11/12/2026 num
   L40S, com cada candidato como um tipo de controle a mais numa cópia dos pacotes
   (nada disso está no repositório). Os resultados e os valores usados estão em
   `docs/capability-gaps.md`, seção 3. Em resumo: no Anima, Role-Ref-KV v2.0 mantém a
   personagem e deixa o prompt trocar a roupa, e o SnapRef v2s passa o estilo quando
   ele é marcado; no Krea 2, Identity Edit V2 mantém a pessoa ou o personagem e o
-  arquivo de estilo do Ostris passa o estilo. Falta discutir o desenho (`character`
-  e `style` como tipos de `control`) antes de escrever.
+  arquivo de estilo do Ostris passa o estilo.
+- **Referência, segunda rodada (12/12/2026).** A tabela está na mesma seção 3. O que
+  ela decide para o desenho: no Krea 2 o **Identity Edit v1.2, que o pacote já
+  instala**, mantém a pessoa tão bem quanto o V2 (nenhum arquivo novo); `beside` e
+  `aligned` dão o mesmo, e `ref_boost` 1 a 2 também (sem controle de força); a força
+  do estilo do Ostris muda pouco; `kv_cache` ligado dá a mesma imagem uns 5 s mais
+  rápido; em `large` os dois funcionam. No Anima a força do Role-Ref-KV é um controle
+  de verdade (0,5 perde o personagem, 1 mantém com a roupa do prompt, 1,5 traz a roupa
+  da referência); foto de pessoa como referência é fraca; o SnapRef FP8 (278 MB) dá
+  o mesmo que o arquivo cheio; personagem com pose funciona pelo Role-Ref-KV v3.1
+  (as duas entradas do mesmo nó). Referência inteira ou recortada quase não muda.
+  Uma revisão por agente da proposta pediu: campo `reference` no `Control` (a imagem
+  entra com as proporções dela e um teto de pixels, sem herdar o tamanho), e dizer no
+  guia a diferença entre `instruct` e `character`. Nada sobre pessoas reais no guia
+  do modelo: essa regra é para o humano e fica na licença e na documentação.
+  **Falta fechar o desenho com você e escrever.**
+- **Outras lacunas, medidas em 12/12/2026** (`docs/capability-gaps.md`, seções 5 a 8).
+  Fundo transparente: os dois arquivos do BiRefNet recortam bem em 6 a 8 s com os nós
+  do core. Rostos: SAM 3, SDPose e MediaPipe acham o rosto em close; o teste de rosto
+  pequeno não valeu (as imagens saíram com as pessoas de costas). Mais de um controle:
+  funciona no Anima (linhas + profundidade, profundidade + pose); no Krea 2
+  profundidade + pose sai borrado. **Prompt por região: decidido não fazer**, o prompt
+  comum já põe cada coisa no lado certo.
 - **`import_image` por URL, conferido.** No pod, pelo chat: importou de
   `raw.githubusercontent.com`, de um link do github.com que redireciona e do CDN do
   Civitai (1080x1920 guardado em 768x1360), e o LLM local descreveu a imagem, ou
@@ -848,8 +876,14 @@ pod de teste subir.
   WebUI pede confirmação a cada ferramenta que a página chama; na `v0.4.0` a página
   abre sem diálogo, porque só pede `canvas_image` quando a importação já tem imagem.
   Com o envio direto bloqueado, a página cai em `save_picture`: o diálogo mostra o
-  base64 da imagem (feio, utilizável) e a importação é guardada ao confirmar. Falta:
-  colar e arrastar com a mão (só houve colagem sintética) e o Claude Desktop (stdio).
+  base64 da imagem (feio, utilizável) e a importação é guardada ao confirmar.
+  Arrastar e colar foram feitos à mão pelo dono em 12/12/2026 e funcionam. Começando
+  a conversa com a imagem anexada, o LLM local abriu a página e pediu a imagem de
+  novo: é o comportamento certo, porque o anexo vai para o modelo e não para a
+  ferramenta (conferido no código do Open WebUI 0.14.0: a chamada MCP leva só os
+  argumentos que o modelo escreve). O MCP tem um rascunho para isso, SEP-2356
+  ("Declarative file inputs"); quando os clientes adotarem, o anexo pode ir direto.
+  Falta o Claude Desktop (stdio).
 - **Template de chat em `v0.4.0`.** Um pod criado pelo template com
   `EASEL_REF=v0.4.0` subiu em cerca de 5 minutos e o chat usou as ferramentas novas.
   O `CONFIG_URL` era um config de teste (Anima, Krea 2 e os candidatos de
@@ -863,9 +897,13 @@ pod de teste subir.
 - **Civitai com as chaves.** Num pod com `CIVITAI_TOKEN` e
   `CIVITAI_ACCOUNT_LEVEL=true`, a busca e o `get_image` responderam em três imagens.
   O caso que respondia "image not found" não foi reproduzido: o id não foi guardado.
-- **Vistos de passagem no mesmo pod, sem investigar.** O Open WebUI mostrou "Image
-  unavailable" para imagens do Civitai embutidas na resposta, e apareceu uma vez
-  "Failed to connect to MCP server 'danbooru'" numa mensagem em que o easel respondeu.
+- **Vistos de passagem, conferidos em 12/12/2026.** O "Image unavailable" nas imagens
+  do Civitai era do ambiente de teste: o navegador da sessão não alcança
+  `image.civitai.com`. Não é indício de problema no Open WebUI. O "Failed to connect
+  to MCP server 'danbooru'" não se repetiu em 3 consultas.
+- **O chat responde antes de o LLM estar pronto.** Num pod novo o Open WebUI abre e
+  mostra "Select a model" por alguns minutos, com `/api/models` vazio, até o
+  llama-server carregar. Não é erro; uma mensagem de espera na página seria melhor.
 
 ### Detalhes que economizam tempo
 

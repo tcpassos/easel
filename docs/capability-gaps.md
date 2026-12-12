@@ -22,7 +22,7 @@ its source it says so.
 | 6 | [Transparent background](#5-transparent-background) | `edit(id, "cutout")`, built by easel | one file, core nodes | S–M |
 | 7 | [Redo faces automatically](#6-redo-faces-automatically) | `edit(id, "detail")`, built by easel | a detector file, core nodes | M |
 | 8 | [More than one control](#7-more-than-one-control) | `control` takes a list | none | S–M |
-| 9 | [A prompt for each region](#8-a-prompt-for-each-region) | `render(regions=…)` | none at first | M |
+| 9 | [A prompt for each region](#8-a-prompt-for-each-region) | not built: one prompt already places each subject | none | — |
 
 The order is the suggested one: cheap and free of model risk first, then what users
 ask for most, then what needs a design decision or the most measuring.
@@ -85,7 +85,19 @@ not (4 of 4 upward, 3 more on the sides and on scenery); at 0.7 the stretched fi
 shows as stripes in 1 of 7. So Anima's package gives 0.8. Krea 2 at full strength is
 clean in 8 of 8, upward over a person and two sides up to 2048x1024 included; at 0.8
 it repeated an object from the edge in 1 of 3, so it stays at 1. About 23 s on Anima
-and 70 s on Krea 2. Not measured: 50% a side.
+and 70 s on Krea 2.
+
+**Measured again** (L40S, 12 December 2026, the code of `v0.4.0`). The numbers above
+came from pictures with room above the head. Where the head touches the top edge,
+growing upward fails on both models: Anima at 0.8 drew a second head, rabbit ears or a
+tuft of hair in 4 of 6, with a prompt and without one; Krea 2 at 1 drew a second head
+in 3 of 3. With room above the head Anima is clean (2 of 2). The cause is the fill:
+the edge row is hair, and stretching it upward tells the model there is more head.
+Open: a fill that does not repeat the edge when growing over a subject, or saying in
+the guide that this case needs the frame pulled back first.
+
+At 50% a side: to the right Anima is clean and Krea 2 added a hand in the corner
+(1 each); upward both fail for the reason above. 30% stays.
 
 ## 3. Character and style reference
 
@@ -140,9 +152,24 @@ worse: flat, saturated colors, and the reference's outfit where the prompt gave
 another. The worry about CFG 1 did not hold: without it the reference already weighs
 enough.
 
-Not measured: more than one seed, a strength sweep, two references, a photo of a
-person as an Anima reference, and a reference together with a pose (one control a
-render).
+**Measured, second round** (L40S, 12 December 2026; same way, a portrait reference
+into a wide full-body scene unless said otherwise).
+
+| Question | Result |
+|---|---|
+| The reference cropped to the render's shape, or whole | No visible difference on Krea 2 (two people, both modes) or on Anima style. On Anima `character` the whole picture brought the reference's outfit and the cropped one followed the prompt (one seed) |
+| Identity Edit `beside` or `aligned` | Alike on both portraits, cropped or whole |
+| Identity Edit v1.2, the file the Krea 2 package already ships, as `character` | Keeps the woman and the man as well as V2 does. No new file is needed |
+| Identity Edit `ref_boost` 1, 1.5, 2 | The same picture. Not a dial worth offering |
+| Ostris style strength 0.6, 1, 1.4 | All three carry the style; the difference is small |
+| Role-Ref-KV strength 0.5, 1, 1.5 | A real dial: 0.5 loses the eyepatch and the braid, 1 keeps the character in the prompt's outfit, 1.5 brings the reference's outfit too |
+| A photo of a person as an Anima `character` reference | Weak: hair colour and a beard come over, not the person |
+| Ostris `kv_cache` off and on, three seeds | The same quality; on is about 5 s faster (60 s against 64 s) |
+| SnapRef v2s FP8 (278 MB) against the full file | Practically the same pictures, pixel art and ink |
+| Krea 2 references at `large` (2048x2048) | Both work: `character` 144 s, `style` 89 s |
+| Character with a pose, Anima (Role-Ref-KV v3.1, both inputs of the one node) | Works in 2 of 2: the character in the asked pose |
+
+Not measured: two references at once, and more than one seed for most rows.
 
 ## 4. An image of the user's as the source
 
@@ -159,8 +186,15 @@ goes to `POST /images/<id>.png?key=`, the one prefix that reaches easel from the
 browser in the chat image, with a key made for that picture and kept in memory; and
 where the page cannot connect (the frame forbids it, or easel runs over stdio) it
 hands the picture to a tool of its own instead, without being told to. Checked with
-the real page in a frame with no origin against easel over HTTP, both ways. Not yet
-seen inside Open WebUI or Claude Desktop, and never fetched from a real host.
+the real page in a frame with no origin against easel over HTTP, both ways. Seen inside Open WebUI
+0.14.0 on a pod: the file chooser, a drop and a paste by hand all work, and a URL is
+fetched from real hosts. When a chat starts with the picture attached, the local LLM
+opens the import page and asks for the picture again, which is the right thing: the
+attachment reaches the model, not the server. Not yet seen inside Claude Desktop.
+
+**Later.** MCP's file-uploads working group has a draft, SEP-2356 ("Declarative file
+inputs"): a tool declares that it takes a file and the client fills it in, without
+the model. Once clients adopt it, an attachment could go straight to `import_image`.
 
 **In the code.** `save_sketch` already does what an import needs: a PNG in the images
 folder and a finished generation record. An import is the same with another
@@ -216,8 +250,11 @@ sampler; the package declares the file.
 preview that shows the cut (today it converts to RGB, which would show the image
 uncut); later edits of a cut-out either keep the alpha or are refused.
 
-**To measure.** Hair and soft edges; the two files on photos; whether Open WebUI
-shows the transparency.
+**Measured** (L40S, 12 December 2026, a raw graph of the four core nodes). Both
+files cut an anime character and two portrait photos cleanly, hair included, in 6 to
+8 s. On an anime scene at a cafe table `lucida` kept the table with the person and
+`birefnet` kept the person and the cup only. Not measured: soft or wispy edges, and
+whether Open WebUI shows the transparency.
 
 ## 6. Redo faces automatically
 
@@ -245,8 +282,14 @@ core too (5 MB) and is likely weak on anime.
 A new operation, `edit(id, "detail")`, promising that faces are redone at a higher
 resolution and nothing outside them changes. Hands only after they are measured.
 
-**To measure.** Strength 0.3 to 0.6, padding, the smallest face worth redoing; SAM 3
-against SDPose on anime and on photos; a seam or a shift of colour at the paste.
+**Measured** (L40S, 12 December 2026, detection only). On a close portrait, anime
+and photo, SAM 3 ("face"), SDPose and MediaPipe all box the face; MediaPipe's
+short-range model gave a second, false box on the photo. 4 to 19 s. The small-face
+test does not count: the wide pictures made for it showed people from behind (SAM 3
+and SDPose then boxed the back of a head, MediaPipe mostly nothing).
+
+**To measure.** Small faces seen from the front; strength 0.3 to 0.6, padding, the
+smallest face worth redoing; a seam or a shift of colour at the paste.
 
 ## 7. More than one control
 
@@ -260,8 +303,10 @@ rule: refuse two controls whose `also` name the same wire. That rule covers the 
 collision without naming a model: on Krea 2, `pose` and `lines` both replace the
 prompt.
 
-**To measure.** Anima lines with depth, and depth with pose; Krea 2 depth with pose.
-Strengths probably have to come down when combined.
+**Measured** (L40S, 12 December 2026, the placing code run twice). Anima: lines
+(0.5 or 0.35) with depth (0.7 or 0.5), and depth (0.7 or 0.5) with pose (1), both
+hold the source's pose and the prompt's scene. Krea 2: depth with pose came out
+blurred at the strengths tried, so the pair is not usable as it is.
 
 ## 8. A prompt for each region
 
@@ -288,7 +333,11 @@ and [ComfyUI-Krea2-Regional](https://github.com/januspluto/ComfyUI-Krea2-Regiona
 On Krea 2, regions with `pose` or `lines` collide on the prompt wire and would be
 refused at first.
 
-**To measure.** Two subjects, left and right, on both models, a few seeds.
+**Measured, and not worth building** (L40S, 12 December 2026, two seeds, the core
+nodes). One ordinary prompt that says who is on the left and who is on the right
+already places both subjects correctly on Anima and on Krea 2. The regional version
+was no better: on Anima with a base prompt the two women lost their attributes, and
+without it the background went blank; on Krea 2 it added a second cat once.
 
 ## Not image, and not surveyed here
 
