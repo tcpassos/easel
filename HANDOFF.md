@@ -145,7 +145,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.5.1` desde 12/12/2026,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.6.0` desde 12/12/2026,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -785,7 +785,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     ganhou uma frase para usar `character` nesse caso (commit `ebcd2e7`, depois da
     tag, não conferida num pod). Visto também: o "Image unavailable" do Open WebUI
     aparece quando o LLM copia errado o nome do arquivo da imagem na resposta.
-50. **Fundo transparente** (`main`, depois da tag `v0.5.1`; ainda sem tag).
+50. **Fundo transparente** (tag `v0.6.0`).
     `edit(id, "cutout")` devolve a mesma imagem em PNG com o fundo transparente. É a
     única operação que não parte do workflow `generate`: um grafo próprio com os nós
     de remoção de fundo do ComfyUI (`edit_mod.cutout_graph`), sem sampler, enviado
@@ -799,7 +799,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     prompt. **Conferido num pod pelo chat** (12/12/2026, commit `1395b3a`): rodou nos
     dois modelos, o Open WebUI mostra a transparência, e pedir para ampliar um
     recorte fez o LLM ampliar a origem e recortar de novo.
-51. **Dois controles num render** (`main`, depois da tag `v0.5.1`; ainda sem tag).
+51. **Dois controles num render** (tag `v0.6.0`).
     `control` aceita um objeto ou uma lista de dois, cada um com seu `kind`. O pacote
     declara em `control_pairs` os pares medidos; qualquer outro par é recusado antes
     de enviar qualquer coisa, dizendo quais existem. O Anima declara `lines` com
@@ -812,7 +812,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     (12/12/2026, commit `1395b3a`): `lines` com `depth` e `depth` com `pose` rodaram
     no Anima; `lines` com `pose` e qualquer par no Krea 2 foram recusados com a
     mensagem certa e o LLM seguiu por um caminho que existe.
-52. **`expand` sobre um sujeito cortado pela borda** (`main`, ainda sem tag). Crescer
+52. **`expand` sobre um sujeito cortado pela borda** (tag `v0.6.0`). Crescer
     para cima uma imagem em que a cabeça encosta na borda pintava uma segunda cabeça
     (ou orelhas). Medido em 12/12/2026 com quatro preenchimentos da área nova (borda
     esticada, cor única, borda borrada, ruído), duas forças e dois prompts. O que
@@ -925,7 +925,8 @@ pod de teste subir.
   do modelo: essa regra é para o humano e fica na licença e na documentação.
   Escrito e conferido num pod (item 49 da seção 5), tag `v0.5.0`. O template do chat
   foi apontado para a `v0.5.1` em 12/12/2026 (`EASEL_REF` e `CONFIG_URL`; a `v0.5.1`
-  é a `v0.5.0` mais a frase da skill). **Falta ver o template subir sozinho com os
+  é a `v0.5.0` mais a frase da skill) e para a `v0.6.0` no mesmo dia (recorte, dois
+  controles e a correção do `expand`). **Falta ver o template subir sozinho com os
   valores novos**: os testes usaram pods criados por ele com as variáveis trocadas.
 - **Outras lacunas, medidas em 12/12/2026** (`docs/capability-gaps.md`, seções 5 a 8).
   Fundo transparente: os dois arquivos do BiRefNet recortam bem em 6 a 8 s com os nós
