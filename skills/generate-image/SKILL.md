@@ -223,7 +223,8 @@ the operations `get_guide` lists for the model:
   (another character, another place) or when it is the layout of a scene. It keeps the outlines,
   so describe a scene that fits them. If the result keeps things the prompt changed
   (the old hair, the old ears), lower `strength` to 0.3; to keep every line, raise it
-  to 1.
+  to 1. Where the guide says two kinds go together, pass both in a list when one
+  alone loses something that should stay (the pose kept, and the room too).
 - **"The same character in another scene" / "her again, but at the beach" / "in the
   style of this image":** also a new image with `control`, when the guide lists the
   kind: `character` brings back who is in the earlier image, `style` how it is drawn

@@ -21,7 +21,7 @@ its source it says so.
 | 5 | [An image of the user's as the source](#4-an-image-of-the-users-as-the-source) | a new tool and page | none | M |
 | 6 | [Transparent background](#5-transparent-background) | built: `edit(id, "cutout")` | one file, core nodes | done |
 | 7 | [Redo faces automatically](#6-redo-faces-automatically) | `edit(id, "detail")`, built by easel | a detector file, core nodes | M |
-| 8 | [More than one control](#7-more-than-one-control) | `control` takes a list | none | S–M |
+| 8 | [More than one control](#7-more-than-one-control) | built: `control` takes a list of two | none | done for Anima |
 | 9 | [A prompt for each region](#8-a-prompt-for-each-region) | not built: one prompt already places each subject | none | — |
 
 The order is the suggested one: cheap and free of model risk first, then what users
@@ -309,6 +309,11 @@ smallest face worth redoing; a seam or a shift of colour at the paste.
 **The gap.** `control` takes one: no pose with depth.
 
 **Elsewhere.** A1111's ControlNet units, InvokeAI's control layers.
+
+**Status.** Built: `control` takes one object or a list of two, and the package
+lists under `control_pairs` the pairs measured to work; any other two are refused.
+Anima lists `lines` with `depth` and `depth` with `pose`; Krea 2 lists none. Not yet
+run on a pod as written.
 
 **For easel.** `control` also accepts a list. The code that places a control can
 already be run twice; what is missing is the argument, the record, and one generic

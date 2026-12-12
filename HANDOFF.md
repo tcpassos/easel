@@ -798,6 +798,17 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     apontando a imagem de origem. Uma imagem importada pode ser recortada sem
     prompt. **Não rodou num pod como está escrito** (o mesmo grafo rodou na medição
     de 12/12/2026); falta ver também se o Open WebUI mostra a transparência.
+51. **Dois controles num render** (`main`, depois da tag `v0.5.1`; ainda sem tag).
+    `control` aceita um objeto ou uma lista de dois, cada um com seu `kind`. O pacote
+    declara em `control_pairs` os pares medidos; qualquer outro par é recusado antes
+    de enviar qualquer coisa, dizendo quais existem. O Anima declara `lines` com
+    `depth` e `depth` com `pose`; o Krea 2 nenhum (profundidade com pose saiu
+    borrado). Os dois vão em ordem no fio do modelo (`_follow_all`), o primeiro
+    decide o tamanho quando não vem `size`, e o registro guarda uma lista. Dois
+    controles que trocam o mesmo fio além do do modelo são recusados ao carregar o
+    pacote. Personagem com pose no Anima ficou de fora: funciona pelo mesmo nó com o
+    arquivo v3.1, não empilhando dois controles. **Não rodou num pod como está
+    escrito** (o empilhamento rodou na medição de 12/12/2026).
 
 ## 6. O que falta
 

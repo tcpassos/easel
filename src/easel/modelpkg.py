@@ -365,6 +365,9 @@ class ModelPackage(BaseModel):
     #: Ways `render` can follow an earlier image. Keys are the kinds its `control`
     #: accepts; the first is the one used when the caller names none.
     controls: dict[str, Control] = Field(default_factory=dict)
+    #: The pairs of `controls` one render can follow at once, each measured to work
+    #: together on this model. Any other two are refused. Absent means one at a time.
+    control_pairs: list[tuple[str, str]] = Field(default_factory=list)
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; easel itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
@@ -564,6 +567,16 @@ def _validate_controls(pkg: ModelPackage) -> None:
             control_mod.check_wires(pkg.graphs["generate"], control, op)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} control '{kind}': {exc}") from None
+    for pair in pkg.control_pairs:
+        unknown = [kind for kind in pair if kind not in pkg.controls]
+        if unknown or pair[0] == pair[1]:
+            raise PackageError(f"{pkg.name}: 'control_pairs' names two different controls "
+                               f"of this package, not {' + '.join(pair)}")
+        wires = [{(w.into.class_type, w.into.input) for w in pkg.controls[kind].also}
+                 for kind in pair]
+        if wires[0] & wires[1]:
+            raise PackageError(f"{pkg.name}: {' + '.join(pair)} cannot go together: both "
+                               "replace the same wire besides the model's")
 
 
 def _validate_edits(pkg: ModelPackage) -> None:

@@ -396,7 +396,7 @@ async def get_guide(package: str | None = None) -> str:
 async def render(prompt: str, negative_prompt: str | None = None, seed: int | None = None,
                  size: str | None = None, params: dict[str, Any] | None = None,
                  scene: str | None = None, package: str | None = None,
-                 control: dict[str, Any] | None = None) -> list[Any]:
+                 control: dict[str, Any] | list[dict[str, Any]] | None = None) -> list[Any]:
     """Render one image and return it. Read `get_guide` first.
 
     Args:
@@ -412,7 +412,8 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
             one whose guide the prompt was written from.
         control: Make the new image follow an earlier one: `{"generation_id": ...}`,
             optionally with `strength` and `kind`. Only for models whose guide has
-            "Following an earlier image".
+            "Following an earlier image". A list of two such objects, each with its
+            `kind`, where that guide says which two go together.
 
     Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
     render outlasts this call the status is "running": call get_generation to collect it.
@@ -423,9 +424,9 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         merged = {**_chosen(pkg), **(params or {})}
         client = _client()
         follow: dict[str, Any] = {}
-        asked = control_mod.parse(control, pkg.controls)
-        if asked is not None:
-            size, follow = await _follow(client, pkg, asked, size)
+        asked = control_mod.parse_all(control, pkg.controls)
+        if asked:
+            size, follow = await _follow_all(client, pkg, asked, size)
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
                                   params=merged or None, scene=scene, **follow)
@@ -435,6 +436,24 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
     return _report(gen)
+
+
+async def _follow_all(client: ComfyClient, pkg: ModelPackage, asked: list[dict[str, Any]],
+                      size: str | None) -> tuple[str, dict[str, Any]]:
+    """`_follow` for each control asked, in the order given: the first decides the
+    size when the caller gave none, and each goes on the model wire over the last."""
+    control_mod.check_pair(asked, pkg.control_pairs)  # before anything is uploaded
+    steps, records = [], []
+    for item in asked:
+        size, one = await _follow(client, pkg, item, size)
+        steps.append(one["edit"])
+        records.append(one["record"]["control"])
+
+    def edit_graph(graph: dict) -> None:
+        for step in steps:
+            step(graph)
+    return size, {"edit": edit_graph,
+                  "record": {"control": records[0] if len(records) == 1 else records}}
 
 
 async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
@@ -852,6 +871,10 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
                      + (f"Strength defaults to {control.strength:g}."
                         if control_mod.dialed(control) else "It takes no `strength`."))
+    if pkg.control_pairs:
+        pairs = "; ".join(" with ".join(f"`{kind}`" for kind in pair) for pair in pkg.control_pairs)
+        lines.append("Two at once, each keeping what it keeps alone: pass a list of two "
+                     f'objects, each with its `"kind"`. This model takes {pairs}.')
     drawn = [kind for kind, control in pkg.controls.items() if control.drawing_strength is not None]
     if drawn:
         lines += ["The user can also draw what to follow: call `sketch`, wait for them to draw,",

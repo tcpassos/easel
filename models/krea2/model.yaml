@@ -392,6 +392,9 @@ controls:
       - {node: reference, into: {class_type: KSampler, input: positive}}
       - {node: reference, into: {class_type: ConditioningZeroOut, input: conditioning}}
 
+# No `control_pairs`: `depth` with `pose` came out blurred at the strengths each
+# works at alone, and `pose` with `lines` both replace the prompt.
+
 # Starter prompts for a chat's empty screen.
 suggestions:
   - title: Make a photo

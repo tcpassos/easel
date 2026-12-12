@@ -413,3 +413,70 @@ def test_krea2_character_sets_the_reference_beside_the_new_picture():
     sampler = nodes["KSampler"]["inputs"]
     told, untold = graph[sampler["positive"][0]], graph[sampler["negative"][0]]
     assert told["inputs"]["prompt"] == "the same woman on a beach" and untold["inputs"]["prompt"] == ""
+
+
+def test_two_controls_go_on_the_model_wire_one_over_the_other():
+    pkg = load_package(MODELS / "anima")
+    assert ("lines", "depth") in pkg.control_pairs
+    asked = control.parse_all([{"generation_id": "x", "kind": "lines"},
+                               {"generation_id": "x", "kind": "depth", "strength": 0.5}],
+                              pkg.controls)
+    control.check_pair(asked, pkg.control_pairs)
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
+    for item in asked:
+        item = control.settle(item, pkg.controls, drawing=False)
+        control.apply(graph, pkg.controls[item["kind"]], "easel-x.png", item["strength"])
+    outer = graph[_by_type(graph)["KSampler"]["inputs"]["model"][0]]
+    inner = graph[outer["inputs"]["model"][0]]
+    assert outer["class_type"] == inner["class_type"] == "AnimaLLLiteApply"
+    assert (inner["inputs"]["strength"], outer["inputs"]["strength"]) == (0.5, 0.5)
+    assert graph[outer["inputs"]["image"][0]]["class_type"] == "DA3Render"
+    assert graph[inner["inputs"]["image"][0]]["class_type"] == "Canny"
+
+
+@pytest.mark.parametrize("value, package, message", [
+    ([{"generation_id": "x", "kind": "lines"}, {"generation_id": "x", "kind": "pose"}],
+     "anima", "two at once only as: lines \\+ depth; depth \\+ pose"),
+    ([{"generation_id": "x", "kind": "depth"}, {"generation_id": "x", "kind": "pose"}],
+     "krea2", "one control at a time"),
+    ([{"generation_id": "x", "kind": "lines"}, {"generation_id": "x"}], "anima", "each names its 'kind'"),
+    ([{"generation_id": "x"}] * 3, "anima", "a list of two"),
+    ([], "anima", "a list of two"),
+])
+def test_two_controls_that_do_not_go_together_are_refused(value, package, message):
+    pkg = load_package(MODELS / package)
+    with pytest.raises(ValueError, match=message):
+        control.check_pair(control.parse_all(value, pkg.controls), pkg.control_pairs)
+
+
+def test_a_pair_names_two_controls_that_can_share_a_graph(tmp_path):
+    root = tmp_path / "krea2"
+    shutil.copytree(MODELS / "krea2", root)
+    manifest = yaml.safe_load((root / "model.yaml").read_text(encoding="utf-8"))
+    for pair, message in (([["pose", "lines"]], "both replace the same wire"),
+                          ([["depth", "nope"]], "two different controls"),
+                          ([["depth", "depth"]], "two different controls")):
+        manifest["control_pairs"] = pair
+        (root / "model.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackageError, match=message):
+            load_package(root)
+
+
+@pytest.mark.asyncio
+async def test_render_follows_two_and_records_both(world):  # noqa: F811
+    fake, _, source = world
+    fake.files = [FILE, "anima-lllite-depth-1.safetensors", "depth_anything_3_small.safetensors",
+                  "anima-turbo-v1.1.safetensors"]
+    both = [{"generation_id": source.id, "kind": "lines"}, {"generation_id": source.id, "kind": "depth"}]
+    done = _summary(await server.render("1boy, armor", control=both))
+    assert done["status"] == "done", done
+    assert [item["kind"] for item in done["control"]] == ["lines", "depth"]
+    assert (done["width"], done["height"]) == (896, 1152) and len(fake.uploaded) == 2
+    types = [node["class_type"] for node in fake.submitted[-1].values()]
+    assert types.count("AnimaLLLiteApply") == 2
+    uploads = len(fake.uploaded)
+    refused = _summary(await server.render("1boy", control=[both[0], {**both[1], "kind": "pose"}]))
+    assert "two at once only as" in refused["error"] and len(fake.uploaded) == uploads
+    guide = "\n".join(server._control_lines(load_package(MODELS / "anima")))
+    assert "takes `lines` with `depth`; `depth` with `pose`" in guide
+    assert "Two at once" not in "\n".join(server._control_lines(load_package(MODELS / "krea2")))

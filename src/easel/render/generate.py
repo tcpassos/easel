@@ -68,7 +68,8 @@ class Generation(BaseModel):
     #: For `instruct`: what the image was told to change. `prompt` stays a description.
     instruction: str | None = None
     #: The earlier image this one was made to follow: {kind, generation_id, strength}.
-    control: dict[str, Any] | None = None
+    #: A list of two when it followed two at once.
+    control: dict[str, Any] | list[dict[str, Any]] | None = None
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 

@@ -313,6 +313,14 @@ controls:
           multi_layout: separate
           weight_1: 1.0
 
+# The controls one render can follow together, as a list of two in `control`.
+# Measured on a pod (L40S, a crouching figure turned into a knight in a castle):
+# `lines` with `depth` and `depth` with `pose` both hold the pose and take the
+# prompt's scene, at each one's own default strength and a little below it.
+control_pairs:
+  - [lines, depth]
+  - [depth, pose]
+
 # Starter prompts for a chat's empty screen.
 suggestions:
   - title: Draw a character

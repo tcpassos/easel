@@ -131,6 +131,32 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
             "strength": None if strength is None else float(strength)}
 
 
+def parse_all(value: Any, kinds: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a caller passed as `control`, as a list of what `parse` gives: empty for
+    none, one for an object, two for a list of two. Each of two names its `kind`."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        return [parse(value, kinds)]
+    if not 1 <= len(value) <= 2:
+        raise ValueError("control: pass one object, or a list of two")
+    asked = [parse(item, kinds) for item in value]
+    if len(asked) == 2 and any(item["kind"] is None for item in asked):
+        raise ValueError("control: with two, each names its 'kind'")
+    return asked
+
+
+def check_pair(asked: list[dict[str, Any]], pairs: list[tuple[str, str]]) -> None:
+    """Raise ValueError unless the two settled controls are a pair the package gives."""
+    if len(asked) < 2:
+        return
+    kinds = {item["kind"] for item in asked}
+    if not any(set(pair) == kinds for pair in pairs):
+        allowed = "; ".join(" + ".join(pair) for pair in pairs)
+        raise ValueError("control: this model follows " + (
+            f"two at once only as: {allowed}" if pairs else "one control at a time"))
+
+
 def dialed(control: Any) -> bool:
     """Whether the caller's strength reaches this control: its piece uses `$strength`.
     One that works at a single setting leaves it out and takes no strength."""

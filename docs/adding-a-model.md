@@ -174,6 +174,17 @@ measuring shows it changes the picture.
 
 The first control in the file is the one used when the chat names none.
 
+A render follows one control unless the package lists pairs that go together:
+
+```yaml
+control_pairs:
+  - [lines, depth]
+```
+
+List a pair only after measuring it: two controls that each work alone can blur the
+picture together. Two that both replace a wire besides the model's (the prompt,
+say) are refused at load.
+
 A kind's name is a key you choose, and nothing in the code checks that a control
 called `pose` follows a pose. That is why the promise is written here: **use one of
 these names only for a control that keeps this promise**, so the chat can ask any
