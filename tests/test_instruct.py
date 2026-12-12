@@ -194,8 +194,8 @@ async def test_check_environment_says_what_instruct_lacks(monkeypatch, tmp_path)
     report = json.loads(await server.check_environment(package="krea2"))
     # The model renders without the edit nodes: they are said apart from `ready`.
     assert report["ready"] is True, report.get("missing_node_types")
-    assert report["edits_unavailable"] == {
-        "instruct": ["Krea2EditGroundedEncode", "Krea2EditModelPatch"]}
+    assert report["edits_unavailable"]["instruct"] == [
+        "Krea2EditGroundedEncode", "Krea2EditModelPatch"]
     remedy = next(r for r in report["to_get_the_missing_nodes"]
                   if "Krea2EditModelPatch" in r["node_types"])
     assert remedy["custom_node"]["url"] == "https://github.com/lbouaraba/comfyui-krea2edit"

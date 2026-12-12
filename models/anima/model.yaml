@@ -75,6 +75,15 @@ operations:
   expand:
     max_pixels: 1400000
     strength: 0.8
+  # Cut the subject out of its background: the picture comes back as a PNG with the
+  # rest transparent. BiRefNet (MIT), as repackaged by Comfy-Org for ComfyUI's own
+  # background-removal nodes; no sampler runs. Measured on a pod (L40S, 6 to 8 s): it
+  # cuts an anime character and portrait photos cleanly, hair included; in a scene it
+  # keeps the person and what they hold and drops the furniture. The same
+  # repository's `lucida` (885 MB, trained on anime) cut the same pictures no better.
+  cutout:
+    folder: background_removal
+    file: birefnet.safetensors
   # Change an earlier image by a written instruction, with no area marked. Anima
   # alone does not do it: AnimaEdit v4 Preview by crimsonblade455 does (a derivative
   # of Anima, under its non-commercial licence), read by the AnimaRefAdapter node of

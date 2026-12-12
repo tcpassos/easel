@@ -57,6 +57,10 @@
     {
       "category": "loras",
       "url": "https://huggingface.co/0ppxnhximxr/snapref-v2s/resolve/main/snapref_v2s_pre1_fp8.safetensors"
+    },
+    {
+      "category": "background_removal",
+      "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
     }
   ],
   "workflows": []

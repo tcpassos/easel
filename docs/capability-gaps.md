@@ -19,7 +19,7 @@ its source it says so.
 | 3 | [Character reference](#3-character-and-style-reference) | built: the control kind `character` | one file for Anima, none for Krea 2 | done |
 | 4 | [Style reference](#3-character-and-style-reference) | built: the control kind `style` | one file per model; a node for Anima | done |
 | 5 | [An image of the user's as the source](#4-an-image-of-the-users-as-the-source) | a new tool and page | none | M |
-| 6 | [Transparent background](#5-transparent-background) | `edit(id, "cutout")`, built by easel | one file, core nodes | S–M |
+| 6 | [Transparent background](#5-transparent-background) | built: `edit(id, "cutout")` | one file, core nodes | done |
 | 7 | [Redo faces automatically](#6-redo-faces-automatically) | `edit(id, "detail")`, built by easel | a detector file, core nodes | M |
 | 8 | [More than one control](#7-more-than-one-control) | `control` takes a list | none | S–M |
 | 9 | [A prompt for each region](#8-a-prompt-for-each-region) | not built: one prompt already places each subject | none | — |
@@ -240,6 +240,12 @@ host of a local server; that pick, paste and drop work inside both clients' fram
 **Elsewhere.** rembg, BiRefNet, BRIA RMBG (non-commercial weights), and ComfyUI custom
 nodes that wrap them, several with heavy or conflicting dependencies. LayerDiffuse
 generates with transparency, for SD 1.5 and SDXL only: not for these two models.
+
+**Status.** Built on both packages with `birefnet.safetensors` (444 MB): the two
+files measured alike, so the smaller, general one serves both. A graph of its own
+with no sampler; the result keeps the source's prompt, seed and size; the preview
+shows the cut over grey squares; a cut-out takes no further `edit`. Not yet run on a
+pod as written.
 
 **For easel.** ComfyUI core already has it (`comfy_extras/nodes_bg_removal.py`):
 `LoadBackgroundRemovalModel` and `RemoveBackground`, then `InvertMask` and

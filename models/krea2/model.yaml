@@ -93,6 +93,15 @@ operations:
   # shows through as repeated objects.
   expand:
     max_pixels: 2100000
+  # Cut the subject out of its background: the picture comes back as a PNG with the
+  # rest transparent. BiRefNet (MIT), as repackaged by Comfy-Org for ComfyUI's own
+  # background-removal nodes; no sampler runs. Measured on a pod (L40S, 6 to 8 s): it
+  # cuts an anime character and portrait photos cleanly, hair included; in a scene it
+  # keeps the person and what they hold and drops the furniture. The same
+  # repository's `lucida` (885 MB, trained on anime) cut the same pictures no better.
+  cutout:
+    folder: background_removal
+    file: birefnet.safetensors
   # Change an earlier image by a written instruction, with no area marked. Krea 2
   # alone does not do it: the Identity Edit v1.2 LoRA by conradlocke (Krea 2 Community
   # License, as the model itself) does, with the two nodes of

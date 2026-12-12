@@ -785,6 +785,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     ganhou uma frase para usar `character` nesse caso (commit `ebcd2e7`, depois da
     tag, não conferida num pod). Visto também: o "Image unavailable" do Open WebUI
     aparece quando o LLM copia errado o nome do arquivo da imagem na resposta.
+50. **Fundo transparente** (`main`, depois da tag `v0.5.1`; ainda sem tag).
+    `edit(id, "cutout")` devolve a mesma imagem em PNG com o fundo transparente. É a
+    única operação que não parte do workflow `generate`: um grafo próprio com os nós
+    de remoção de fundo do ComfyUI (`edit_mod.cutout_graph`), sem sampler, enviado
+    por `gen_mod.start_graph`. O pacote declara só o arquivo
+    (`cutout: {folder, file}`); os dois usam `birefnet.safetensors` (444 MB), porque
+    os dois arquivos medidos deram o mesmo e esse é o menor. O registro guarda o
+    prompt, a seed e o tamanho da origem, sem params. A prévia mostra o recorte
+    sobre quadrados cinza (`_on_checks`), e não a imagem que fica por baixo do alfa.
+    Um recorte é o último passo: `edit` e `mark_area` sobre ele são recusados,
+    apontando a imagem de origem. Uma imagem importada pode ser recortada sem
+    prompt. **Não rodou num pod como está escrito** (o mesmo grafo rodou na medição
+    de 12/12/2026); falta ver também se o Open WebUI mostra a transparência.
 
 ## 6. O que falta
 

@@ -256,6 +256,21 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
     return gen
 
 
+async def start_graph(client: ComfyClient, generations_dir: Path, graph: dict, *,
+                      source: Generation, operation: str) -> Generation:
+    """Submit a graph that works on `source` without the image model (a cut-out) and
+    persist it as "running". The new generation is the same picture: it keeps the
+    source's model, prompt, seed and size, and no params or sampler of its own."""
+    prompt_id = await client.submit(graph)
+    gen = Generation(
+        id=new_generation_id(), model=source.model, operation=operation, status="running",
+        prompt_id=prompt_id, prompt=source.prompt, negative_prompt=source.negative_prompt,
+        scene=source.scene, seed=source.seed, size=source.size, width=source.width,
+        height=source.height, source_id=source.id)
+    save_generation(generations_dir, gen)
+    return gen
+
+
 def _rewrite_output(output_dir: Path, ref: dict, data: bytes) -> None:
     """Replace the file ComfyUI saved for `ref` with `data`, in one step.
 

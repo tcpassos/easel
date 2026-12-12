@@ -205,6 +205,12 @@ the operations `get_guide` lists for the model:
   that should grow. The picture stays and the new area is painted. Write the prompt
   for the whole picture as it will be: say what is in the new area, and change the
   framing words when more of the subject will show. Do it before `upscale`.
+- **"Remove the background" / "make it a sticker" / "a PNG with no background" / "on a
+  transparent background":** when `get_guide` lists `cutout`, call `edit` with
+  `cutout` and nothing else. It is the last step, after any other change and after
+  `upscale`: a cut-out takes no further edit. For a new image that should be
+  transparent, render the subject alone on a plain background that contrasts with
+  it, then cut it out. Tell the user the file is a PNG with transparency.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
   prompt. It runs once per image up to the model's limit.
 - **"Same pose, another character" / "this drawing, but in watercolour" / "keep the

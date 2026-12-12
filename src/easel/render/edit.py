@@ -18,6 +18,9 @@ removes the seam.
 `expand` is `inpaint` on a larger canvas (see `expanded`): the new area is the mask,
 at full strength, and the old picture is pasted back as it was.
 
+`cutout` is the one that is not built on `generate` at all: a graph of its own (see
+`cutout_graph`) finds the subject and saves the picture with the rest transparent.
+
 `instruct` is the one that is not core nodes: the package names the file and the nodes
 that change an image by a written instruction, and they are placed as a control's are.
 """
@@ -42,6 +45,26 @@ EXPAND_PART = 0.3
 EXPAND_BLEND = 64
 #: The operations that repaint what the uploaded image's alpha channel marks.
 MASKED = ("inpaint", "expand")
+
+
+#: The ComfyUI nodes `cutout_graph` uses. They come with ComfyUI itself.
+CUTOUT_NODES = ("LoadBackgroundRemovalModel", "RemoveBackground", "InvertMask",
+                "JoinImageWithAlpha")
+
+
+def cutout_graph(image_name: str, file: str) -> dict:
+    """The whole graph of a `cutout`: the uploaded image `image_name` saved again with
+    everything but its subject transparent. `file` is the model that finds the
+    subject. `JoinImageWithAlpha` takes what is opaque, so the mask is turned over."""
+    return {
+        "1": {"class_type": "LoadImage", "inputs": {"image": image_name}},
+        "2": {"class_type": "LoadBackgroundRemovalModel", "inputs": {"bg_removal_name": file}},
+        "3": {"class_type": "RemoveBackground",
+              "inputs": {"bg_removal_model": ["2", 0], "image": ["1", 0]}},
+        "4": {"class_type": "InvertMask", "inputs": {"mask": ["3", 0]}},
+        "5": {"class_type": "JoinImageWithAlpha", "inputs": {"image": ["1", 0], "alpha": ["4", 0]}},
+        "6": {"class_type": "SaveImage", "inputs": {"images": ["5", 0], "filename_prefix": "easel"}},
+    }
 
 
 def check_strength(strength: float) -> float:

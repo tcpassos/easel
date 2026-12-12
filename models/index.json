@@ -7,6 +7,7 @@
       "description": "Anime-style images from Danbooru tags, with LoRA support.",
       "status": "tested",
       "operations": [
+        "cutout",
         "expand",
         "generate",
         "inpaint",
@@ -90,6 +91,10 @@
           {
             "category": "loras",
             "url": "https://huggingface.co/0ppxnhximxr/snapref-v2s/resolve/main/snapref_v2s_pre1_fp8.safetensors"
+          },
+          {
+            "category": "background_removal",
+            "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
           }
         ],
         "workflows": []
@@ -101,6 +106,7 @@
       "description": "Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.",
       "status": "tested",
       "operations": [
+        "cutout",
         "expand",
         "generate",
         "inpaint",
@@ -181,6 +187,10 @@
           {
             "category": "loras",
             "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
+          },
+          {
+            "category": "background_removal",
+            "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
           }
         ],
         "workflows": []
@@ -253,6 +263,10 @@
               {
                 "category": "loras",
                 "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
+              },
+              {
+                "category": "background_removal",
+                "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
               }
             ],
             "workflows": []
@@ -327,6 +341,10 @@
               {
                 "category": "loras",
                 "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
+              },
+              {
+                "category": "background_removal",
+                "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
               }
             ],
             "workflows": []

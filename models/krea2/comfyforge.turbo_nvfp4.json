@@ -54,6 +54,10 @@
     {
       "category": "loras",
       "url": "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/main/krea2_style_reference.safetensors"
+    },
+    {
+      "category": "background_removal",
+      "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
     }
   ],
   "workflows": []

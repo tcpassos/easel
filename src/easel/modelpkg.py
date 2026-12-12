@@ -47,6 +47,9 @@ INSTRUCT = "instruct"
 #: area. Built from ComfyUI's own nodes like the kinds above, but with no strength:
 #: the new area is always made from nothing.
 EXPAND = "expand"
+#: The operation that cuts the subject of an image out of its background. It runs no
+#: sampler and is not built on the `generate` workflow (`Cutout`).
+CUTOUT = "cutout"
 UPSCALE_SCALE = 1.5
 UPSCALE_MAX_SIDE = 2048
 
@@ -140,6 +143,24 @@ class Expand(BaseModel):
     #: How much of the new area is painted anew. Below 1, the stretched edge it is
     #: filled with still guides the model: for one that draws a second subject there.
     strength: float = Field(gt=0, le=1, default=1.0)
+
+
+class Cutout(BaseModel):
+    """Cutting the subject of an earlier image out of its background: the file that
+    finds the subject. easel builds the graph from ComfyUI's own nodes (see
+    `render.edit.cutout_graph`); the image model takes no part."""
+    model_config = ConfigDict(extra="forbid")
+    #: The ComfyUI model folder that holds `file`.
+    folder: str
+    file: str
+
+    @model_validator(mode="after")
+    def _names_a_file(self) -> Cutout:
+        _check_file(self.folder, self.file)
+        return self
+
+    def files(self) -> list[tuple[str, str]]:
+        return [(self.folder, self.file)]
 
 
 class LoaderInsert(BaseModel):
@@ -336,7 +357,7 @@ class ModelPackage(BaseModel):
     #: prompted in plain language only.
     vocabulary: str | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
-    operations: dict[str, Operation | Edit | Expand | Instruct]
+    operations: dict[str, Operation | Edit | Expand | Instruct | Cutout]
     requirements: Requirements | None = None
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
@@ -393,7 +414,8 @@ class ModelPackage(BaseModel):
         found = self.edits()
         if name not in found:
             can = [*found, *([EXPAND] if self.expand() else []),
-                   *([INSTRUCT] if self.instruct() else [])]
+                   *([INSTRUCT] if self.instruct() else []),
+                   *([CUTOUT] if self.cutout() else [])]
             raise PackageError(f"model '{self.name}' cannot '{name}' an image "
                                f"(it can: {', '.join(can) or 'only generate'})")
         return found[name]
@@ -402,6 +424,11 @@ class ModelPackage(BaseModel):
         """How far this package makes an image wider or taller, if it does."""
         op = self.operations.get(EXPAND)
         return op if isinstance(op, Expand) else None
+
+    def cutout(self) -> Cutout | None:
+        """The file this package cuts a subject out of its background with, if any."""
+        op = self.operations.get(CUTOUT)
+        return op if isinstance(op, Cutout) else None
 
     def instruct(self) -> Instruct | None:
         """How this package changes an image by a written instruction, if it can."""
@@ -546,6 +573,9 @@ def _validate_edits(pkg: ModelPackage) -> None:
         if isinstance(spec, Instruct) != (name == INSTRUCT):
             raise PackageError(f"{pkg.name}: '{INSTRUCT}' is the operation that names a file "
                                f"and 'nodes', and the only one ('{name}')")
+        if isinstance(spec, Cutout) != (name == CUTOUT):
+            raise PackageError(f"{pkg.name}: '{CUTOUT}' is the operation that names only "
+                               f"a 'folder' and a 'file' ('{name}')")
         if isinstance(spec, Expand) != (name == EXPAND):
             raise PackageError(f"{pkg.name}: '{EXPAND}' is the operation that takes "
                                f"'max_pixels' ('{name}')")

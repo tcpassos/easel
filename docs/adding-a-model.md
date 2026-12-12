@@ -98,6 +98,20 @@ operations:
 They need the workflow to have one sampler, one VAE decode and one output node. A
 workflow built differently names its own nodes under `anchors` of `generate`.
 
+`cutout` is built by easel too, and not on `generate`: a small graph of ComfyUI's own
+background-removal nodes, with no sampler. The package names the file that finds the
+subject, and nothing else:
+
+```yaml
+operations:
+  cutout: { folder: background_removal, file: birefnet.safetensors }
+```
+
+It promises the same picture as a PNG with everything but the subject transparent.
+It is the last step: a cut-out takes no further `edit`. The file does not depend on
+the image model, so a new package can copy this line and the link in
+`comfyforge.json`.
+
 ### Brought by the package: `controls` and `instruct`
 
 Here the package supplies a file and a small piece of workflow (`nodes`), and easel
@@ -212,6 +226,7 @@ only be seen on a real ComfyUI with the model installed.
    | `redraw` | Same composition; find the strength where details change and the subject does not |
    | `upscale` | Sharper, and the same face, hands and small objects; lower the strength until they stop changing |
    | `expand` | One side and two, from each size: no visible seam, no second subject in the new area; raise `max_pixels` only as far as that holds |
+   | `cutout` | A picture this model makes, a character and a scene: the subject is whole, hair included, and nothing of the background is left |
    | `lines`, `depth`, `pose` | A source image and a prompt that asks for something different (another subject, another medium). What the kind promises stays; what it leaves free changes. Try the strength from low to high and keep the lowest that holds |
    | a drawing | A real drawing from `sketch`, thin and thick pen. Things land where they were drawn, and the drawn lines do not show in the image |
    | `instruct` | One instruction of each sort: a new colour, adding a thing, removing a thing, the background, the time of day, a person's expression. Then `upscale` of the result, and an image above `max_pixels` (it must be refused) |

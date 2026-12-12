@@ -245,14 +245,36 @@ def _preview(path: str) -> Image | None:
         from PIL import Image as PILImage
 
         with PILImage.open(path) as img:
-            img = img.convert("RGB")
             img.thumbnail((PREVIEW_MAX_SIDE, PREVIEW_MAX_SIDE))
+            if img.mode in ("RGBA", "LA"):
+                img = _on_checks(img.convert("RGBA"))
+            img = img.convert("RGB")
             buffer = io.BytesIO()
             img.save(buffer, format="JPEG", quality=85)
         return Image(data=buffer.getvalue(), format="jpeg")
     except Exception:  # a preview is a convenience; the file path is the real result
         logger.exception("could not build a preview for %s", path)
         return None
+
+
+#: The side of one square of the pattern a preview shows through a transparent area.
+_CHECK = 16
+
+
+def _on_checks(img: Any) -> Any:
+    """A picture with transparency over the grey squares that stand for it, so a
+    preview shows what was cut away instead of what lies under the alpha."""
+    from PIL import Image as PILImage
+
+    tile = PILImage.new("RGB", (2 * _CHECK, 2 * _CHECK), (255, 255, 255))
+    for corner in ((0, 0), (_CHECK, _CHECK)):
+        tile.paste((204, 204, 204), (*corner, corner[0] + _CHECK, corner[1] + _CHECK))
+    back = PILImage.new("RGB", img.size)
+    for x in range(0, img.width, 2 * _CHECK):
+        for y in range(0, img.height, 2 * _CHECK):
+            back.paste(tile, (x, y))
+    back.paste(img, mask=img.getchannel("A"))
+    return back
 
 
 def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
@@ -270,7 +292,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
     if gen.source_id:
         summary["operation"] = gen.operation
         summary["source_generation_id"] = gen.source_id
-        summary["strength"] = gen.strength
+        if gen.operation != modelpkg.CUTOUT:
+            summary["strength"] = gen.strength
         if gen.instruction:
             summary["instruction"] = gen.instruction
     if gen.control:
@@ -585,7 +608,11 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
     if told:
         absent = sorted({node["class_type"] for node in told.nodes.values()} - installed)
         if absent:
-            detail["edits_unavailable"] = {modelpkg.INSTRUCT: absent}
+            detail.setdefault("edits_unavailable", {})[modelpkg.INSTRUCT] = absent
+    if pkg.cutout():
+        absent = sorted(set(edit_mod.CUTOUT_NODES) - installed)
+        if absent:
+            detail.setdefault("edits_unavailable", {})[modelpkg.CUTOUT] = absent
     absent_types = {t for types in missing.values() for t in types}
     for part in ("controls_unavailable", "edits_unavailable"):
         absent_types.update(t for types in detail.get(part, {}).values() for t in types)
@@ -701,6 +728,8 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
     pieces = {f"control:{kind}": control for kind, control in pkg.controls.items()}
     if pkg.instruct():
         pieces[f"edit:{modelpkg.INSTRUCT}"] = pkg.instruct()
+    if pkg.cutout():
+        pieces[f"edit:{modelpkg.CUTOUT}"] = pkg.cutout()
     for label, piece in pieces.items():
         for folder, file in piece.files():
             try:
@@ -739,8 +768,8 @@ _EDIT_HELP = {
 
 def _edit_lines(pkg: ModelPackage) -> list[str]:
     """What `edit` can do with this model, for the guide."""
-    found, wider, told = pkg.edits(), pkg.expand(), pkg.instruct()
-    if not found and not wider and not told:
+    found, wider, told, cut = pkg.edits(), pkg.expand(), pkg.instruct(), pkg.cutout()
+    if not found and not wider and not told and not cut:
         return ["", "## Changing an earlier image",
                 "This model has no `edit` operations: render again with a revised prompt."]
     lines = ["", "## Changing an earlier image (`edit`)"]
@@ -762,12 +791,19 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
             f"- `{modelpkg.INSTRUCT}`: change it as a written `instruction` says (\"Change the "
             "car's paint to matte blue.\") and keep the rest, with no area marked. No "
             f"`strength`. Images up to {told.max_pixels / 1e6:.1f} megapixels.")
+    if cut:
+        lines.append(
+            f"- `{modelpkg.CUTOUT}`: cut the subject out of its background. The result is "
+            "the same picture as a PNG with the background transparent. No prompt and no "
+            "`strength`. It is the last step: a cut-out takes no further `edit`, so "
+            "finish the picture first. For something \"on a transparent background\", "
+            "render it on a plain background that contrasts with it, then cut it out.")
     return lines
 
 
 def _import_lines(pkg: ModelPackage) -> list[str]:
     """How an image easel did not make becomes one it can work on, for the guide."""
-    if not (pkg.edits() or pkg.expand() or pkg.instruct() or pkg.controls):
+    if not (pkg.edits() or pkg.expand() or pkg.instruct() or pkg.cutout() or pkg.controls):
         return []
     return ["", "## An image easel did not make (`import_image`)",
             "To work from a picture of the user's, call `import_image` with nothing: a page",
@@ -1237,6 +1273,10 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
                 if generation_id in _open_imports else ""))
     if editable and gen.operation == SKETCH:
         raise canvas.MaskError("this is a drawing: follow it with `render` and `control`")
+    if editable and gen.operation == modelpkg.CUTOUT:
+        raise canvas.MaskError(
+            f"this is a cut-out, which is the last step: change the image it was cut "
+            f"from ({gen.source_id}), then cut that out")
     if gen.status != "done" or not gen.images:
         raise canvas.MaskError(f"generation '{generation_id}' has no image yet")
     return gen
@@ -1578,6 +1618,35 @@ async def _expand(pkg: ModelPackage, source: Generation, sides: list[str] | None
                                 timeout=cfg.render_wait, **_tagging(pkg))
 
 
+async def _cutout(pkg: ModelPackage, source: Generation, strength: float | None) -> Generation:
+    """Cut the subject of `source` out of its background. No sampler runs."""
+    cfg = settings()
+    spec = pkg.cutout()
+    if spec is None:
+        pkg.edit(modelpkg.CUTOUT)  # raises, saying what this model can do
+    if strength is not None:
+        raise RenderInputError(f"'{modelpkg.CUTOUT}' takes no strength")
+    client = _client()
+    for folder, file in spec.files():
+        if not library.file_installed(await client.model_files(folder), file):
+            raise RenderInputError(
+                f"'{modelpkg.CUTOUT}' needs the file {file} in ComfyUI's {folder} folder, "
+                "and it is not there (check_environment has the link)")
+    absent = sorted(set(edit_mod.CUTOUT_NODES) - set(await client.node_types()))
+    if absent:
+        raise RenderInputError(
+            f"'{modelpkg.CUTOUT}' needs nodes ComfyUI does not have: {', '.join(absent)}. "
+            "They come with a recent ComfyUI: update it")
+    data = await asyncio.to_thread(edit_mod.enlarged, source.images[0],
+                                   (source.width, source.height))
+    name = await client.upload_image(f"easel-{source.id}-{secrets.token_hex(3)}.png", data)
+    gen = await gen_mod.start_graph(client, cfg.generations_dir,
+                                    edit_mod.cutout_graph(name, spec.file),
+                                    source=source, operation=modelpkg.CUTOUT)
+    return await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+                                timeout=cfg.render_wait)
+
+
 def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file: Path) -> bytes:
     """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work."""
     if kind == "inpaint":
@@ -1604,7 +1673,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             enlarges it and redoes the fine detail. `expand` makes the picture wider
             or taller on the `sides` given and paints the new area; the old picture
             stays. `instruct` changes what `instruction` says and keeps the rest, with
-            no area marked.
+            no area marked. `cutout` cuts the subject out of its background and gives
+            the picture back with the background transparent; it takes nothing else.
         prompt: A full prompt for the image as it should be after the change, written
             the way `get_guide` says. For `inpaint`: the whole scene, with the marked
             area described as it should now look. For `expand`: the whole picture as
@@ -1637,6 +1707,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         kept = {k: v for k, v in source.params.items() if allowed is None or k in allowed}
         merged = {**kept, **(params or {})}
         pkg, _ = await active_package(merged, package=source.model)
+        if operation == modelpkg.CUTOUT:
+            return _report(await _cutout(pkg, source, strength))
         if source.operation == IMPORT and not (prompt or "").strip():
             raise RenderInputError(
                 "this image was brought in and has no prompt: pass `prompt` with a full "
