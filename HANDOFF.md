@@ -145,7 +145,7 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.3.18`,
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.5.1` desde 12/12/2026,
   `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
@@ -880,9 +880,10 @@ pod de teste subir.
   entra com as proporções dela e um teto de pixels, sem herdar o tamanho), e dizer no
   guia a diferença entre `instruct` e `character`. Nada sobre pessoas reais no guia
   do modelo: essa regra é para o humano e fica na licença e na documentação.
-  Escrito e conferido num pod (item 49 da seção 5), tag `v0.5.0`. **Falta apontar o
-  template do chat para ela**: ele continua em `v0.3.18`, com o `CONFIG_URL` no
-  `comfyforge.json` do Anima daquela tag.
+  Escrito e conferido num pod (item 49 da seção 5), tag `v0.5.0`. O template do chat
+  foi apontado para a `v0.5.1` em 12/12/2026 (`EASEL_REF` e `CONFIG_URL`; a `v0.5.1`
+  é a `v0.5.0` mais a frase da skill). **Falta ver o template subir sozinho com os
+  valores novos**: os testes usaram pods criados por ele com as variáveis trocadas.
 - **Outras lacunas, medidas em 12/12/2026** (`docs/capability-gaps.md`, seções 5 a 8).
   Fundo transparente: os dois arquivos do BiRefNet recortam bem em 6 a 8 s com os nós
   do core. Rostos: SAM 3, SDPose e MediaPipe acham o rosto em close; o teste de rosto
@@ -915,7 +916,7 @@ pod de teste subir.
 - **Template de chat em `v0.4.0`.** Um pod criado pelo template com
   `EASEL_REF=v0.4.0` subiu em cerca de 5 minutos e o chat usou as ferramentas novas.
   O `CONFIG_URL` era um config de teste (Anima, Krea 2 e os candidatos de
-  referência), não o do template; o template continua em `v0.3.18`.
+  referência), não o do template.
 - **`lines` do Krea 2, conferido.** Funciona na variante nvfp4, em `wide`
   (1792x1024) e em `large` (2048x2048, 73 s). Com um LoRA de estilo junto as linhas
   são seguidas, mas o efeito do LoRA quase some. Com outro controle não dá para
