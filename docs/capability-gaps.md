@@ -91,10 +91,18 @@ and 70 s on Krea 2.
 came from pictures with room above the head. Where the head touches the top edge,
 growing upward fails on both models: Anima at 0.8 drew a second head, rabbit ears or a
 tuft of hair in 4 of 6, with a prompt and without one; Krea 2 at 1 drew a second head
-in 3 of 3. With room above the head Anima is clean (2 of 2). The cause is the fill:
-the edge row is hair, and stretching it upward tells the model there is more head.
-Open: a fill that does not repeat the edge when growing over a subject, or saying in
-the guide that this case needs the frame pulled back first.
+in 3 of 3. With room above the head Anima is clean (2 of 2).
+
+**The cause, measured** (same day, four fills of the new area: the edge stretched, one
+colour, the edge blurred, noise; two strengths; two prompts). It is the prompt more
+than the fill. With the image's own prompt, which still asks for the tight framing,
+Krea 2 at 1 drew the second head in 12 of 12 whatever the fill. With a prompt that
+drops the tight framing and says there is space on that side, Krea 2 was clean in 9
+of 9 and Anima had no second head in 16 of 17. The guide and the skill now say so.
+The fill became the edge blurred, which keeps colours and no shapes: with the old
+prompt it took Anima from 2 clean of 6 to 3 of 5, and it changes nothing on the
+sides, downward or on Krea 2. What is left: on Anima a new plain wall sometimes gets
+stains or scribbles (2 of 3 in the last check), which an `inpaint` fixes.
 
 At 50% a side: to the right Anima is clean and Krea 2 added a hand in the corner
 (1 each); upward both fail for the reason above. 30% stays.
@@ -301,7 +309,12 @@ short-range model gave a second, false box on the photo. 4 to 19 s. The small-fa
 test does not count: the wide pictures made for it showed people from behind (SAM 3
 and SDPose then boxed the back of a head, MediaPipe mostly nothing).
 
-**To measure.** Small faces seen from the front; strength 0.3 to 0.6, padding, the
+Redone with small faces seen from the front (two walkers in a park, three hikers):
+no detector finds them all. MediaPipe's full-range model found 2 of 2 and 2 of 3;
+SAM 3 one in each; SDPose one, or one large wrong box; MediaPipe's short-range
+model none. So: MediaPipe full-range for small faces, and it still misses some.
+
+**To measure.** Strength 0.3 to 0.6, padding, the
 smallest face worth redoing; a seam or a shift of colour at the paste.
 
 ## 7. More than one control

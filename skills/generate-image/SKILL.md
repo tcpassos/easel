@@ -204,7 +204,10 @@ the operations `get_guide` lists for the model:
   `get_guide` lists `expand` for the model, call `edit` with `expand` and the `sides`
   that should grow. The picture stays and the new area is painted. Write the prompt
   for the whole picture as it will be: say what is in the new area, and change the
-  framing words when more of the subject will show. Do it before `upscale`.
+  framing words when more of the subject will show. When the subject is cut by the
+  side that grows (a head touching the top edge), never keep the image's own prompt:
+  it still asks for the tight framing and a second head is painted there. Do it
+  before `upscale`.
 - **"Remove the background" / "make it a sticker" / "a PNG with no background" / "on a
   transparent background":** when `get_guide` lists `cutout`, call `edit` with
   `cutout` and nothing else. It is the last step, after any other change and after

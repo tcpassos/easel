@@ -273,9 +273,11 @@ def test_the_expanded_image_keeps_the_picture_and_marks_all_the_new_area(tmp_pat
     old.save(source)
     made = Image.open(io.BytesIO(edit.expanded(str(source), (0, 80, 96, 0))))
     assert made.size == (416, 336) and made.mode == "RGBA"
-    # The old picture is where it was, to the pixel, and its edge fills the new area.
+    # The old picture is where it was, to the pixel. Its edge fills the new area
+    # blurred: the colours, and no shape for the model to continue.
     assert made.convert("RGB").crop((0, 80, 320, 336)).tobytes() == old.tobytes()
-    assert made.getpixel((400, 180))[:3] == (250, 0, 0)
+    red, green, _ = made.getpixel((400, 180))[:3]
+    assert green > red > 10
     alpha = made.getchannel("A")
     # Transparent is repainted: all of the new area, to its last pixel...
     assert alpha.crop((320, 0, 416, 336)).getextrema() == (0, 0)

@@ -804,6 +804,10 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
             f"{edit_mod.EXPAND_PART:.0%} of the picture on that side. No `strength`. Write "
             "the prompt for the whole picture as it will be: say what is in the new area, "
             "and change the words for the framing when more of the subject will show. "
+            "When the subject is cut by the side that grows (a head touching the top), "
+            "this is what decides it: the image's own prompt still asks for the tight "
+            "framing and paints a second head there, so take the close framing out and "
+            "say there is space on that side (\"plain wall above his head\"). "
             f"Up to {wider.max_pixels / 1e6:.1f} megapixels, so expand before `upscale`.")
     if told:
         lines.append(

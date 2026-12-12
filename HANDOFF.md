@@ -796,8 +796,9 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     sobre quadrados cinza (`_on_checks`), e não a imagem que fica por baixo do alfa.
     Um recorte é o último passo: `edit` e `mark_area` sobre ele são recusados,
     apontando a imagem de origem. Uma imagem importada pode ser recortada sem
-    prompt. **Não rodou num pod como está escrito** (o mesmo grafo rodou na medição
-    de 12/12/2026); falta ver também se o Open WebUI mostra a transparência.
+    prompt. **Conferido num pod pelo chat** (12/12/2026, commit `1395b3a`): rodou nos
+    dois modelos, o Open WebUI mostra a transparência, e pedir para ampliar um
+    recorte fez o LLM ampliar a origem e recortar de novo.
 51. **Dois controles num render** (`main`, depois da tag `v0.5.1`; ainda sem tag).
     `control` aceita um objeto ou uma lista de dois, cada um com seu `kind`. O pacote
     declara em `control_pairs` os pares medidos; qualquer outro par é recusado antes
@@ -807,8 +808,26 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     decide o tamanho quando não vem `size`, e o registro guarda uma lista. Dois
     controles que trocam o mesmo fio além do do modelo são recusados ao carregar o
     pacote. Personagem com pose no Anima ficou de fora: funciona pelo mesmo nó com o
-    arquivo v3.1, não empilhando dois controles. **Não rodou num pod como está
-    escrito** (o empilhamento rodou na medição de 12/12/2026).
+    arquivo v3.1, não empilhando dois controles. **Conferido num pod pelo chat**
+    (12/12/2026, commit `1395b3a`): `lines` com `depth` e `depth` com `pose` rodaram
+    no Anima; `lines` com `pose` e qualquer par no Krea 2 foram recusados com a
+    mensagem certa e o LLM seguiu por um caminho que existe.
+52. **`expand` sobre um sujeito cortado pela borda** (`main`, ainda sem tag). Crescer
+    para cima uma imagem em que a cabeça encosta na borda pintava uma segunda cabeça
+    (ou orelhas). Medido em 12/12/2026 com quatro preenchimentos da área nova (borda
+    esticada, cor única, borda borrada, ruído), duas forças e dois prompts. O que
+    decide é o **prompt**: com o da própria imagem, que ainda pede o enquadramento
+    fechado, o Krea 2 repetiu a cabeça em 12 de 12 na força do pacote, com qualquer
+    preenchimento; com um prompt que tira o enquadramento fechado e diz que há
+    espaço daquele lado, o Krea 2 saiu limpo em 9 de 9 e o Anima sem cabeça repetida
+    em 16 de 17. O guia e a skill agora
+    dizem isso. No código, a área nova passou a levar a borda **borrada**
+    (`edit_mod.expanded`): sozinha, com o prompt antigo, levou o Anima de 2 limpas em
+    6 para 3 em 5, e não muda nada nos lados, para baixo nem no Krea 2. Resto
+    conhecido: no Anima a parede lisa nova às vezes ganha manchas ou rabiscos (2 de
+    3 na conferência final), que um `inpaint` resolve; no Krea 2, crescer 30% para o
+    lado de um retrato fechado às vezes pinta uma mão. O código final rodou contra o
+    pod; a frase nova do guia **não** foi lida por um LLM no chat.
 
 ## 6. O que falta
 

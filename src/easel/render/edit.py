@@ -29,7 +29,7 @@ from __future__ import annotations
 import io
 from typing import Any
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 
 from easel.modelpkg import Anchors
 from easel.render import control, library, slots
@@ -169,8 +169,11 @@ def _fade(length: int, before: int, after: int) -> Image.Image:
 def expanded(image_path: str, pads: tuple[int, int, int, int]) -> bytes:
     """The image on a canvas grown by `pads` (left, top, right, bottom), as a PNG for
     ComfyUI's `LoadImage` with the area to paint in its alpha channel. The new area
-    is all to paint and holds the picture's edge stretched out; the paint fades over
-    a band inside the old picture, so there is no line where they meet."""
+    is all to paint and holds the picture's edge stretched out and blurred, which
+    keeps its colours and none of its shapes: a model that paints over less than all
+    of it (`strength` under 1) continues a shape it is given, and a head cut by the
+    edge came back as a second head. The paint fades over a band inside the old
+    picture, so there is no line where they meet."""
     left, top, right, bottom = pads
     with Image.open(image_path) as img:
         old = img.convert("RGB")
@@ -187,6 +190,8 @@ def expanded(image_path: str, pads: tuple[int, int, int, int]) -> bytes:
     if bottom:
         last = top + old.height
         canvas.paste(canvas.crop((0, last - 1, width, last)).resize((width, bottom)), (0, last))
+    canvas = canvas.filter(ImageFilter.GaussianBlur(max(pads) / 2))
+    canvas.paste(old, (left, top))
     across = _fade(old.width, left, right).resize((width, height))
     down = _fade(old.height, top, bottom).rotate(-90, expand=True).resize((width, height))
     paint = ImageChops.lighter(across, down)
